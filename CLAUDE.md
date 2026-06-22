@@ -145,6 +145,8 @@ Do **not**, without an approved ADR / explicit human go-ahead:
 - Mutate inventory/registry state outside the command/transaction services.
 - Replace deterministic logic with an LLM call (no runtime LLM dependency).
 - Disable tests/assertions/validation to make something look done.
+- Mark a content/asset task done on "file exists / compiles" alone — content DoD requires an
+  MCP open-asset check (parent class + components + assignments) **and** a screenshot.
 - Bulk-delete or rename assets without a reference scan and a reversible plan.
 - Edit generated `Intermediate/` output or engine files as a "fix".
 - Commit secrets, machine-specific paths, or local MCP config.
@@ -152,15 +154,61 @@ Do **not**, without an approved ADR / explicit human go-ahead:
 Make the smallest coherent change; compile after each C++ batch; review the diff; report
 results honestly (failing tests are reported as failing).
 
-## Unreal MCP (editor automation)
+## Unreal MCP (editor automation) — **the live editor is scriptable**
 
-The project enables the Experimental **`ModelContextProtocol`** + **`MCPClientToolset`**
-plugins. When the editor is running it exposes an **MCP-over-HTTP** endpoint at
-**`http://127.0.0.1:8000/mcp`** (JSON-RPC, `initialize` → `tools/list` → `tools/call`).
-It's **local dev tooling only**, not a shipping dependency. Keep it bound to loopback; issue
-editor tool calls **serially** (never overlap editor mutations). Treat MCP as a convenience
-for inspection/asset setup — authoritative game logic stays in reviewable, source-controlled
-C++.
+When the editor is running it exposes an **MCP-over-HTTP** endpoint at
+**`http://127.0.0.1:8000/mcp`** (JSON-RPC over streamable-HTTP/SSE:
+`initialize` → `tools/list` → `tools/call`). This is **local dev tooling only**, never a
+shipping dependency — keep it bound to loopback and issue editor calls **serially** (never
+overlap editor mutations). Authoritative game logic still lives in reviewable,
+source-controlled C++; MCP is for *content authoring, inspection, and verification*.
+
+**Decision record & boundary:** see [`Docs/ADR/0009`](sentinal/Docs/ADR/0009-mcp-editor-toolsets-content-authoring.md)
+(first-party toolsets adopted; third-party MCP servers `mcp-unreal`/`Autonomix`/`AgenticLink`
+rejected; the proven `call_tool` authoring round-trip + verb names) and
+[`ADR-0005`](sentinal/Docs/ADR/0005-ue-experimental-feature-policy.md). These plugins are scoped
+**Editor-target-only** (`"TargetAllowList":["Editor"]` in `sentinal.uproject`) so none cooks into
+the shipped game.
+
+**Enabled plugins** (`sentinal.uproject`, Editor-target-only via `TargetAllowList`): `ModelContextProtocol` +
+`MCPClientToolset` (the server), `ToolsetRegistry`, **`EditorToolset`**, `PCGToolset`,
+`AIAssistant`, `AIModuleToolset`, `PythonScriptPlugin`, `RemoteControl`, and our own
+**`SentinalCityToolset`** (`sentinal/Plugins/SentinalCityToolset/`).
+
+**How to reach the ~250 editor-action tools.** `bEnableToolSearch=true`, so a bare
+`tools/list` shows only the gateway verbs (`list_toolsets` / `describe_toolset` /
+`call_tool`) — **"list shows nothing useful" ≠ "no tools".** The real toolsets are now
+loaded and callable:
+
+| Toolset | What it does |
+|---|---|
+| `SceneTools` | load levels, **place/remove actors**, level camera, outliner |
+| `ActorTools` | inspect/modify transforms, labels, **components**, parent-child |
+| `PrimitiveTools` / `StaticMeshTools` | add primitive geometry, mesh inspection/assignment |
+| `BlueprintTools` / `ObjectTools` | open/edit Blueprints; read/set CDO & instance properties; **discover classes/subclasses** |
+| `MaterialTools` / `MaterialInstanceTools` / `TextureTools` | author materials & MICs |
+| `DataTableTools` / `DataAssetTools` / `StringTableTools` / `CurveTableTools` | data-driven content |
+| `EditorAppToolset` | console vars, **screenshots ("asset imaging")**, selection, viewport camera, content browser, **PIE start/stop** |
+| `LogsToolset` | read the output log, set log verbosity |
+| `ProgrammaticToolset` | batch several tool calls via a sandboxed glue script |
+| `SentinalCityToolset` | our high-level ops (`apply_city_look_preset`, `set_diorama_camera`, `place_district_block`, `fix_city_gamemode`, `screenshot`) |
+
+**Two ways to drive it:**
+- **Moe / Claude agents:** native MCP tools `mcp__unreal__list_toolsets`,
+  `mcp__unreal__describe_toolset {toolset_name}`, and
+  `mcp__unreal__call_tool {toolset_name, tool_name, arguments}`.
+- **From a shell:** `python tools/mcp.py rpc tools/list` /
+  `python tools/mcp.py call <tool> '<json>'` /
+  `python tools/mcp.py batch <file.json>` — a tiny raw-socket SSE client (UE replies with
+  `text/event-stream` and no `Content-Length`, which breaks `http.client`).
+
+**Content DoD is machine-verifiable now — use it (PRD §33).** A content task is **NOT done on
+"file exists / compiles."** That standard is what shipped the hollow assets
+(`BP_CityBlock_Low`/`_Mid` byte-identical, empty input assets). Real DoD = **open the asset
+via MCP, confirm parent class + components + mesh/material/input assignments, place it in
+`LVL_City`, and capture a screenshot** as evidence. Prefer **C++-defined content** (components
++ CDO defaults in code, thin Blueprints) per the authority model so deliverables don't depend
+on hand-authored Blueprint graphs.
 
 ## Orchestration — the `.moe/` task board
 
