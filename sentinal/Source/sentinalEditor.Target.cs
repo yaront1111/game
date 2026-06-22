@@ -10,6 +10,7 @@ public class sentinalEditorTarget : TargetRules
 		Type = TargetType.Editor;
 		DefaultBuildSettings = BuildSettingsVersion.V7;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_8;
+		ExtraModuleNames.Add("SentinalCore");
 		ExtraModuleNames.Add("sentinal");
 	}
 }
