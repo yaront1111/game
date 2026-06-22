@@ -2,9 +2,29 @@
 
 
 #include "StrategyHUD.h"
-#include "StrategyUnit.h"
+#include "SntSelectable.h"
 #include "StrategyPlayerController.h"
 #include "StrategyUI.h"
+
+namespace
+{
+TScriptInterface<ISntSelectable> MakeSelectableInterface(AActor* Actor)
+{
+	TScriptInterface<ISntSelectable> Selectable;
+	if (Actor == nullptr || !Actor->GetClass()->ImplementsInterface(USntSelectable::StaticClass()))
+	{
+		return Selectable;
+	}
+
+	ISntSelectable* Interface = Cast<ISntSelectable>(Actor);
+	if (Interface != nullptr)
+	{
+		Selectable.SetObject(Actor);
+		Selectable.SetInterface(Interface);
+	}
+	return Selectable;
+}
+}
 
 void AStrategyHUD::BeginPlay()
 {
@@ -41,36 +61,42 @@ void AStrategyHUD::DrawHUD()
 		{
 			DrawRect(SelectionBoxColor, BoxStart.X, BoxStart.Y, BoxSize.X, BoxSize.Y);
 
-			// get all the units in the selection box
-			TArray<AStrategyUnit*> BoxedUnits;
-			GetActorsInSelectionRectangle(BoxStart, BoxCurrentPosition, BoxedUnits, true);
+			TArray<AActor*> BoxedActors;
+			GetActorsInSelectionRectangle(BoxStart, BoxCurrentPosition, BoxedActors, true);
 
-			// update the unit selection on the player controller
-			PC->DragSelectUnits(BoxedUnits);
+			TArray<TScriptInterface<ISntSelectable>> BoxedSelectables;
+			// Filter AActor hits by interface instead of asking the marquee for
+			// ASntSelectableActor, because AStrategyUnit remains an ACharacter.
+			for (AActor* BoxedActor : BoxedActors)
+			{
+				TScriptInterface<ISntSelectable> Selectable = MakeSelectableInterface(BoxedActor);
+				if (Selectable.GetObject() != nullptr && Selectable.GetInterface() != nullptr)
+				{
+					BoxedSelectables.Add(Selectable);
+				}
+			}
+			PC->DragSelectUnits(BoxedSelectables);
 		}
 
-		// get the currently selected units
-		TArray<AStrategyUnit*> SelectedUnits = PC->GetSelectedUnits();
+		const TArray<TScriptInterface<ISntSelectable>>& SelectedObjects = PC->GetSelectedUnits();
 
 		// update the selection count on the UI widget
 		if (UIWidget)
 		{
-			UIWidget->SetSelectedUnitsCount(SelectedUnits.Num());
+			UIWidget->SetSelectedUnitsCount(SelectedObjects.Num());
 		}
 
-		// process each selected unit
-		for (AStrategyUnit* CurrentUnit : SelectedUnits)
+		for (const TScriptInterface<ISntSelectable>& CurrentSelectable : SelectedObjects)
 		{
-			if (IsValid(CurrentUnit))
+			AActor* CurrentActor = Cast<AActor>(CurrentSelectable.GetObject());
+			if (IsValid(CurrentActor))
 			{
-				// project the unit's location to screen coordinates
 				FVector2D ScreenCoords;
 
-				if (PC->ProjectWorldLocationToScreen(CurrentUnit->GetActorLocation(), ScreenCoords, true))
+				if (PC->ProjectWorldLocationToScreen(CurrentActor->GetActorLocation(), ScreenCoords, true))
 				{
-					// draw a selection string near the unit
-					const FString SelectionString = "Selected";
-					DrawText(SelectionString, FColor::White, ScreenCoords.X - 25.0f, ScreenCoords.Y + 25.0f, nullptr, 1.5f);
+					const FText SelectionText = NSLOCTEXT("SntSelection", "SelectedLabel", "Selected");
+					DrawText(SelectionText.ToString(), FColor::White, ScreenCoords.X - 25.0f, ScreenCoords.Y + 25.0f, nullptr, 1.5f);
 				}
 			}
 			
