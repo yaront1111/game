@@ -70,14 +70,15 @@ Grounded in the template survey. **Extend, don't reinvent.**
 - `LevelPrototyping/Meshes`: `SM_Cube`, `SM_ChamferCube`, `SM_Cylinder`,
   `SM_QuarterCylinder(Outer)`, `SM_Plane`, `SM_Ramp` — city massing & roads.
 - `LevelPrototyping/Materials`: `M_PrototypeGrid` + `MI_PrototypeGrid_Gray/_TopDark/_Round`,
-  `M_FlatCol` (district/zone color), `TopDown/MI_Colorway`.
-- Selection/placement feedback: `SM_CursorMesh`, `M_Cursor`/`MI_Cursor_Red`, `M_Glow`,
+  `M_FlatCol` (district/zone color), `MI_DefaultColorway` (default accent colorway).
+- Selection/placement feedback: `SM_CursorMesh`, `M_Cursor`/`MI_Cursor_Red`,
   `M_SimpleGlow`, `M_DitherStrategy`, `FX_Cursor_Success/Failure`.
 
 **Defer / likely remove (tracked, not ad-hoc):**
 - The **TwinStick** variant (`Variant_TwinStick/*` code + content) — not relevant.
 - The **TopDown character/combat** bits and `sentinalCharacter` (city game uses no player
   avatar). Keep the *base* `sentinalGameMode/PlayerController` scaffolding for now.
+  See ADR-0007 for the quarantine decision and reversible removal plan.
 
 **Available but intentionally NOT enabled yet:** MassEntity/MassGameplay/MassAI, ZoneGraph,
 SmartObjects, PCG. They are the right tools for *later* (traffic crowds, lane graph, loading
@@ -125,17 +126,43 @@ The look is a goal, not a polish afterthought. Guiding choices for the greybox:
 - **Readable isometric massing:** city blocks as extruded `SM_Cube`/`SM_ChamferCube`,
   varied heights; roads as `SM_Plane` strips with `MI_PrototypeGrid_Gray`; building tops with
   `MI_PrototypeGrid_TopDark` for silhouette clarity from the strategic camera.
-- **District identity through color:** use `M_FlatCol`/`MI_Colorway` to give 3–4 districts
+- **District identity through color:** use `M_FlatCol`/`MI_DefaultColorway` to give 3–4 districts
   distinct accent colors (PRD §7.2: faction/function identity through color & silhouette).
 - **Layered verticality:** the PRD's "dense, vertical, retro-future" city — stagger building
   heights, add a couple of elevated road segments / overpasses with `SM_Ramp`.
-- **Selection feedback that feels good:** `M_Glow`/decal outline on hover & selection;
+- **Selection feedback that feels good:** `M_SimpleGlow`/decal outline on hover & selection;
   `FX_Cursor_Success/Failure` for action feedback.
 - **One good lighting setup:** a clean daytime key + sky, readable shadows. Keep Substrate/RT
   on for fidelity but gate behind a **scalability/perf check** (see P1-013) — a whole-city
   view is the stress case, not a single hero prop.
 - **Greybox ≠ ugly:** consistent grid scale, aligned blocks, intentional negative space
   (plazas, parks via flat colored planes). The city should read as *designed* even in grey.
+- **World Partition deferred for the small Phase-1 map:** `LVL_City` stays a standard
+  non-World-Partition level; revisit streaming/HLOD when the city grows past this shell
+  (ADR-0008).
+
+### P1-007 CityKit conventions
+
+The reusable kit lives under `Content/Sentinal/CityKit/Blueprints/` and is intentionally
+presentation-only.
+
+- **Grid module:** `100 uu`, derived from the measured `SM_Cube` 100 uu footprint and
+  `MI_PrototypeGrid_Gray`'s `Grid Size = 100`. All kit dimensions are integer multiples of
+  this module so P1-008 map layout can snap blocks edge-to-edge.
+- **Pivot/origin:** every kit Blueprint Actor uses footprint-center at ground `Z=0` as its
+  origin. Visible geometry is seated on `Z=0` and extends upward only. Source mesh pivots are
+  normalized per component (`SM_Cube`/`SM_Ramp` are min-corner assets; `SM_Plane` and
+  `SM_ChamferCube` are centered).
+- **Prefab set:** `BP_CityBlock_Low` (300×300×200 uu), `BP_CityBlock_Mid` (400×400×500 uu),
+  `BP_CityBlock_High` (500×500×800 uu), `BP_RoadTile` (500×100 uu), `BP_PlazaTile`
+  (500×500 uu), and `BP_Ramp` (300×100×100 uu).
+- **Material scheme:** facades/ramps/roads use `MI_PrototypeGrid_Gray`; building top caps use
+  `MI_PrototypeGrid_TopDark`; district/plaza accent components use `MI_DefaultColorway`
+  (parented to `M_FlatCol`) and can be overridden per placed instance/district.
+- **Future building seam:** massing prefabs include a top-center `BuildingMount`
+  `SceneComponent` where a later `ASntBuilding` + `USntWorldBindingComponent` representation
+  can be attached/bound. The kit itself never owns simulation state, inventory, labels, or a
+  persistent id.
 
 ## 6. Acceptance criteria
 
@@ -165,7 +192,7 @@ task is a scoped subset. Sequence top-to-bottom; `dep` lists hard prerequisites.
 | **P1-005** | **Selectable base + selection**: `ISntSelectable` / `ASntSelectableActor`; refactor `DoSelectCommand` + box-select to target it (not `AStrategyUnit`); shift-additive; hover/selection feedback via `M_Glow`. | P1-004 | SNT-601 | P1-AC-2. |
 | **P1-006** | **`ASntBuilding`** + **`USntWorldBindingComponent`** + thin **building registry** (`FSntBuildingRecord`); building binds to a record on spawn. | P1-001, P1-005 | SNT-200/202 (subset) | P1-AC-7 (buildings). |
 | **P1-007** | **Greybox city block kit**: a handful of reusable building-block Blueprints/meshes (low/mid/high massing, road tile, plaza) using LevelPrototyping meshes + `MI_PrototypeGrid_*`/`M_FlatCol`. | P1-002 | SNT-700 (look subset) | Kit drag-droppable; consistent grid scale. |
-| **P1-008** | **`LVL_City` map**: lay out 3–4 color-identified districts, ~10–12 buildings, road network, daytime lighting + sky; set as editor/startup map. Decide World Partition (likely *defer* for a small map). | P1-007 | SNT-700 | P1-AC-6. |
+| **P1-008** | **`LVL_City` map**: lay out 3–4 color-identified districts, ~10–12 buildings, road network, daytime lighting + sky; set as editor/startup map. World Partition deferred for the small Phase-1 map (ADR-0008). | P1-007 | SNT-700 | P1-AC-6. |
 | **P1-009** | **HUD shell**: `ASntCityHUD` (from `AStrategyHUD`) + `WBP_CityHUD` — clock/speed/credits/alerts placeholders + selected-entity summary panel. | P1-005 | SNT-600 | P1-AC-5. |
 | **P1-010** | **Building inspector** (read-only): a view-model that reads `FSntBuildingRecord` and binds to a `WBP_BuildingInspector`. No registry mutation from UI. | P1-006, P1-009 | SNT-601/602 (subset) | P1-AC-3 (buildings). |
 | **P1-011** | **`ASntVehicle`** + vehicle record; an ambient-traffic spawner driving 2–3 vehicles along NavMesh/EQS routes (reuse `AStrategyUnit` movement). Vehicle is selectable + inspectable. | P1-005, P1-006 | SNT-302/308 (subset) | P1-AC-4, P1-AC-7 (vehicles). |
@@ -176,6 +203,87 @@ task is a scoped subset. Sequence top-to-bottom; `dep` lists hard prerequisites.
 > When driving these via the Moe board, create one epic ("Phase 1 — Living City Shell") and
 > one task per row, with the `dep` column as `blockedBy`. Keep each task to a small, reviewable
 > diff; compile + smoke-test before marking done.
+
+### P1-010 as-built notes (read-only inspector + UI-text convention)
+
+- **Read-only Query seam:** `USntUIModelSubsystem` (GameInstance subsystem, `Source/sentinal/UI/`)
+  exposes `QueryBuildingView(FSntEntityId, FSntBuildingInspectorView&)` — the Query side of the
+  future Command → Event model. UI/view-models read building views **only** through this seam;
+  they never touch `USntSimulationSubsystem`'s registry arrays, the `ASntBuilding` Actor, or its
+  `USntWorldBindingComponent` record. The binding component is used solely for `GetRuntimeId()`
+  (the id query key). Command-submission methods attach to this same subsystem in Phase 2 — no rewrite.
+- **By-value, no aliasing:** `FSntBuildingInspectorView` (`bValid` + resolved `FText`
+  name/type/status/debug-id) is copied per refresh; `USntBuildingInspectorViewModel` retains no
+  `FSntBuildingRecord*` across frames and performs no registry write (covered by the
+  `Sentinal.UI.BuildingInspectorViewModel.MapsKnownRecord` headless test, including a
+  `NumBuildings`-unchanged anti-authority assertion).
+- **UI-text convention (established P1-009, reused here):** all HUD/inspector text is `FText`
+  resolved from the **`ST_CityHUD`** string table (`/Game/Sentinal/UI/ST_CityHUD`; table id is the
+  full object path `…ST_CityHUD.ST_CityHUD`) — records carry a `DisplayNameKey` (a table key, never
+  a literal). The resolver (`FSntBuildingInspectorView::ResolveCityHudText`) self-loads the table on
+  first use so it resolves in editor/PIE/headless with no hard ref, falling back to an explicit
+  `FText` when a key is missing. The human-readable id is **presentation/debug-only** (gated
+  `#if !UE_BUILD_SHIPPING`), never a lookup key. P1-011's vehicle inspector should reuse this seam + table.
+- **As-built deviation:** the MCP toolsets expose no UMG widget-tree authoring, so
+  `WBP_BuildingInspector` is a thin reparent-only Widget Blueprint over a C++-built
+  `USntBuildingInspectorWidget` (layout in `RebuildWidget`), embedded into `WBP_CityHUD` from C++.
+  This matches the project's C++-defined-content / thin-Blueprint authority model.
+
+### P1-011 as-built notes (ambient vehicles)
+
+- **Pawn-lineage + reused movement:** `ASntVehicle` derives `AStrategyUnit` (a Character), so it
+  is AI-possessable and reuses the proven NavMesh+EQS movement (`MoveToLocation` ->
+  `AIController->MoveTo` -> `OnMoveCompleted`) and `ISntSelectable` with no new movement code.
+  `ASntVehicleSpawner` drives the roam loop: pick a random reachable NavMesh point
+  (`UNavigationSystemV1::GetRandomReachablePointInRadius`) and re-issue on `OnMoveCompleted`.
+  Because the reused `OnMoveCompleted` does **not** broadcast when the move's EQS returns empty or
+  the AI controller is momentarily absent (`AStrategyUnit::OnEQSFinished` returns without starting
+  a move), the spawner also runs an **independent stall watchdog** — a repeating timer, *not*
+  downstream of `OnMoveCompleted`, that re-issues a goal to any vehicle that stops making progress
+  — so a vehicle can never dead-end. It **reuses `EnvQuery_MoveUnitAdditional`** as the roam EQS
+  (`EnvQueryContext_MoveGoal` already casts `AStrategyUnit`), so no new EQS asset/context is needed.
+- **Spawn on the NavMesh, deferred until it is built:** vehicles spawn on a projected reachable
+  NavMesh point (`+SpawnZLift`), deferred from `BeginPlay` and retried until the runtime NavMesh
+  has finished building (PIE rebuilds it on load via `bForceRebuildOnLoad`). Spawning at the
+  spawner's raw location instead drops the Characters through the world — the spawner has no root
+  component, so it reads world origin, which has no floor.
+- **LVL_City needs a `NavMeshBoundsVolume`:** ambient traffic requires a navmesh, and LVL_City did
+  **not** ship one — added in P1-011 (`NavMeshBoundsVolume_0`, centered, ±200 m XY). Without it
+  `GetRandomReachablePointInRadius` always fails and no vehicle spawns or roams. (Arguably a P1-008
+  deliverable; flagged for the city-map owner.)
+- **Records + one central allocator:** `FSntVehicleRecord` lives in `FSntVehicleRegistry` on the
+  GameInstance `USntSimulationSubsystem`, alongside buildings. Both registries draw ids from ONE
+  central `FSntEntityIdAllocator` (wired in `Initialize` via `SetSharedAllocator`), so building
+  and vehicle ids are globally unique and the inspector seam resolves either kind by id.
+  `ASntVehicle` binds via `USntWorldBindingComponent` (`EntityKind = Vehicle`); EndPlay clears the
+  runtime id but never unregisters the record. The per-UWorld binding is extractable to a
+  `USntWorldRepresentationSubsystem` later.
+
+### P1-012 as-built notes (look polish)
+
+- **District accents = GROUND color-blocking, not building recolor.** The buildings are C++
+  instances (`ASntBuilding`/`ASntModularBuilding`) whose mesh materials are re-applied by
+  `RebuildVisual`, so an MCP material override on a building does not stick. Instead, district
+  identity is a flat colored ground plane per district (`DistrictGround_*`, `/Engine/BasicShapes/Plane`
+  + `OverrideMaterials`) using `MI_District_A..F` parented to `MI_Colorway` (`Content/TopDown/MI_Colorway`,
+  param "Base Color"). The city has **6** districts (not the doc's "3–4"): a central Downtown core
+  + Civic/Commercial/Residential/Industrial quadrants + a Slum corner — each a distinct accent.
+  Parks/plazas (`Plaza_*`/`Park_*`, `MI_Plaza`/`MI_Park`) are the same flat-plane technique layered
+  on top for negative space.
+- **Hover/selection feedback was a dead default.** `ASntSelectableActor`'s `HoverFeedbackMaterial`/
+  `SelectionFeedbackMaterial` slots ship EMPTY, so `RefreshFeedbackMaterial()` had nothing to swap.
+  P1-012 populated them per-instance on all 147 buildings (`M_SimpleGlow` hover / `M_Cutout` select —
+  `M_DitherStrategy` redirects to `M_Cutout`; `M_Glow` is TwinStick-only). This is a **content
+  stopgap** — the durable fix is a C++ default in the `ASntBuilding`/`ASntSelectableActor` constructor
+  (P1-005/P1-006 owners; a `build_city.py` regen re-spawns buildings with empty slots). Vehicles
+  (`ASntVehicle : AStrategyUnit`) use the `BP_UnitSelected`/`Deselected` BP-event path instead, not
+  these slots — separate feedback work.
+- **Framing:** `PlayerStart_0` at origin (centers the symmetric layout) with yaw −45 (the Strategy
+  camera's drag-scroll convention). Camera C++ (OrthoWidth/pitch on `SntCityCameraPawn`, P1-003) is
+  untouched.
+- **Perf:** the district/park accent MIs + per-building selection-overlay materials add to whole-city
+  material complexity under Substrate/RT/Lumen+VSM — flagged for P1-013 (which already baselines
+  ~190 FPS mean @ Epic/1080p, so ample headroom). Acceptance screenshots: `Saved/Screenshots/p1012_*`.
 
 ## 8. Bridge to the PRD systems (Phase 2+ preview)
 
