@@ -11,6 +11,7 @@ public class sentinal : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"SentinalCore",
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
@@ -27,12 +28,16 @@ public class sentinal : ModuleRules
 
 		PublicIncludePaths.AddRange(new string[] {
 			"sentinal",
+			"sentinal/Selection",
+			"sentinal/Simulation",
 			"sentinal/Variant_Strategy",
 			"sentinal/Variant_Strategy/UI",
 			"sentinal/Variant_TwinStick",
 			"sentinal/Variant_TwinStick/AI",
 			"sentinal/Variant_TwinStick/Gameplay",
-			"sentinal/Variant_TwinStick/UI"
+			"sentinal/Variant_TwinStick/UI",
+			"sentinal/World",
+			"sentinal/UI"
 		});
 
 		// Uncomment if you are using Slate UI
