@@ -19,9 +19,18 @@ sentinal/DerivedDataCache/
 .idea/
 
 # Local agent/tooling state; .moe is daemon-owned and must not be hand-edited or committed.
+# .claude/ holds third-party (MIT, quodsoler) ue-* skill packs — local-agent state, not project source.
 .moe/
 .serena/
 .codex/
+.claude/
+
+# Throwaway QA/scratch captures and one-off scripts that hardcode absolute machine paths.
+tools/shots/
+tools/qa_p1011_*.ps1
+
+# Compiled Python bytecode (tools/ and Plugins/SentinalCityToolset/Content/Python/).
+__pycache__/
 
 # Per-user Unreal editor settings (contains local MCP/editor state).
 sentinal/Config/DefaultEditorPerProjectUserSettings.ini

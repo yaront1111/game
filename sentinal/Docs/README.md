@@ -12,6 +12,8 @@ explain *how we're executing it* and *where we've decided to diverge*.
 | [`architecture-overview.md`](architecture-overview.md) | The authority model + target module map + Command/Query/Event boundaries, condensed. Read before writing systems code. |
 | [`phase-1-living-city-shell.md`](phase-1-living-city-shell.md) | **Current phase** — playable greybox city + camera/selection/HUD plumbing, look-first. Goals, reuse map, acceptance, Moe-ready task breakdown. |
 | [`ADR/`](ADR/) | Architecture Decision Records — one decision per file. See `ADR/_template.md`. |
+| [`content-verification-checklist.md`](content-verification-checklist.md) | How to confirm a content asset is real via the MCP (open + parent/components/assignments + screenshot) — never file-exists/compiles alone. Adopted in R2. |
+| [`perf-scalability-phase1.md`](perf-scalability-phase1.md) | **Phase-1 perf & scalability** — whole-city camera frame-time (baseline vs tuned) + dev-machine spec, the scalability defaults set, and the HLOD/World-Partition defer recommendation. P1-014 cites these numbers for AC-8. |
 | [`../../README.md`](../../README.md) | Clone, Git-LFS, build, run, and headless-test quickstart, plus known local build environment caveats. |
 | [`../../CLAUDE.md`](../../CLAUDE.md) | Agent/developer quickstart: build/test commands, conventions, hard rules. |
 
@@ -25,6 +27,9 @@ explain *how we're executing it* and *where we've decided to diverge*.
 | [0004](ADR/0004-road-graph-and-zonegraph-mapping.md) | Project road graph ↔ ZoneGraph mapping | Proposed |
 | [0005](ADR/0005-ue-experimental-feature-policy.md) | UE experimental-feature policy | Accepted |
 | [0006](ADR/0006-phase-1-city-shell-first-sequencing.md) | Phase 1 starts with the city shell (sequencing) | Accepted |
+| [0007](ADR/0007-template-trim-quarantine.md) | Template trim: keep Strategy, quarantine TwinStick + TopDown character/combat | Accepted |
+| [0008](ADR/0008-world-partition-deferral.md) | Defer World Partition for LVL_City | Accepted |
+| [0009](ADR/0009-mcp-editor-toolsets-content-authoring.md) | First-party UE MCP editor toolsets for content authoring | Accepted |
 
 ## How we work
 

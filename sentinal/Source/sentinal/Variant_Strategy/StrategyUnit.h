@@ -6,6 +6,7 @@
 #include "GameFramework/Character.h"
 #include "AIController.h"
 #include "EnvironmentQuery/EnvQueryTypes.h"
+#include "SntSelectable.h"
 #include "StrategyUnit.generated.h"
 
 class USphereComponent;
@@ -20,7 +21,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnUnitMoveCompletedDelegate, AStrat
  *  Rather than react to inputs, it's controlled indirectly by the Strategy Player Controller
  */
 UCLASS(abstract)
-class AStrategyUnit : public ACharacter
+class AStrategyUnit : public ACharacter, public ISntSelectable
 {
 	GENERATED_BODY()
 
@@ -54,6 +55,9 @@ public:
 
 	/** Notifies this unit that it was deselected */
 	void UnitDeselected();
+
+	virtual void OnSntSelected() override;
+	virtual void OnSntDeselected() override;
 
 	/** Notifies this unit that it's been interacted with by another actor */
 	void Interact(AStrategyUnit* Interactor);

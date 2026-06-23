@@ -34,7 +34,7 @@ public:
 public:
 
 	/** Sets the camera zoom modifier value */
-	void SetZoomModifier(float Value);
+	virtual void SetZoomModifier(float Value);
 
 	/** Returns the camera component */
 	UCameraComponent* GetCamera() const { return Camera; }

@@ -1,0 +1,23 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Sentinal City Toolset",
+	"Description": "AI editor toolset + agent skills for building a good-looking, dense, retro-future strategy city in UE 5.8. Exposes high-level city operations (lighting/post 'look' preset, diorama camera, district block placement, GameMode fix) and a screenshot-assess-iterate workflow through Unreal's official Model Context Protocol / Toolset Registry. Editor-only dev tooling; nothing ships in the packaged game.",
+	"Category": "AI Tools",
+	"CreatedBy": "Sentinal contributors",
+	"CreatedByURL": "",
+	"DocsURL": "",
+	"MarketplaceURL": "",
+	"SupportURL": "",
+	"CanContainContent": true,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": true,
+	"EditorOnly": true,
+	"Installed": false,
+	"Plugins": [
+		{ "Name": "ToolsetRegistry", "Enabled": true },
+		{ "Name": "EditorToolset", "Enabled": true },
+		{ "Name": "PythonScriptPlugin", "Enabled": true }
+	]
+}

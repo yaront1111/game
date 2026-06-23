@@ -21,6 +21,58 @@
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "sentinal.h"
 
+namespace
+{
+bool IsUsableSelectable(const TScriptInterface<ISntSelectable>& Selectable)
+{
+	return Selectable.GetObject() != nullptr
+		&& Selectable.GetInterface() != nullptr
+		&& IsValid(Selectable.GetObject());
+}
+
+TScriptInterface<ISntSelectable> MakeSelectableInterface(UObject* Object)
+{
+	TScriptInterface<ISntSelectable> Selectable;
+	if (Object == nullptr || !Object->GetClass()->ImplementsInterface(USntSelectable::StaticClass()))
+	{
+		return Selectable;
+	}
+
+	ISntSelectable* Interface = Cast<ISntSelectable>(Object);
+	if (Interface != nullptr)
+	{
+		Selectable.SetObject(Object);
+		Selectable.SetInterface(Interface);
+	}
+	return Selectable;
+}
+
+int32 FindSelectionIndex(
+	const TArray<TScriptInterface<ISntSelectable>>& SelectionSet,
+	const TScriptInterface<ISntSelectable>& Picked)
+{
+	UObject* PickedObject = Picked.GetObject();
+	return SelectionSet.IndexOfByPredicate(
+		[PickedObject](const TScriptInterface<ISntSelectable>& Entry)
+		{
+			return Entry.GetObject() == PickedObject;
+		});
+}
+
+TArray<AStrategyUnit*> GatherSelectedUnits(const TArray<TScriptInterface<ISntSelectable>>& SelectionSet)
+{
+	TArray<AStrategyUnit*> Units;
+	for (const TScriptInterface<ISntSelectable>& Entry : SelectionSet)
+	{
+		if (AStrategyUnit* Unit = Cast<AStrategyUnit>(Entry.GetObject()))
+		{
+			Units.Add(Unit);
+		}
+	}
+	return Units;
+}
+}
+
 AStrategyPlayerController::AStrategyPlayerController()
 {
 	// mouse cursor should always be shown
@@ -139,40 +191,28 @@ void AStrategyPlayerController::OnPossess(APawn* InPawn)
 	}
 }
 
-void AStrategyPlayerController::DragSelectUnits(const TArray<AStrategyUnit*>& Units)
+void AStrategyPlayerController::DragSelectUnits(const TArray<TScriptInterface<ISntSelectable>>& Selectables)
 {
-	// do we have units in the list?
-	if (Units.Num() > 0)
+	if (Selectables.Num() > 0)
 	{
-		// ensure any previous units are deselected
 		DoDeselectAllUnitsCommand();
-
-		// select each new unit
-		for (AStrategyUnit* CurrentUnit : Units)
+		for (const TScriptInterface<ISntSelectable>& CurrentSelectable : Selectables)
 		{
-			// add the unit to the selection list
-			ControlledUnits.Add(CurrentUnit);
-
-			// select the unit
-			CurrentUnit->UnitSelected();
+			ApplySelection(SelectedObjects, CurrentSelectable, true);
 		}
-
 	}
 	else
 	{
-
-		// release any currently selected units since nothing is on the box
-		if (ControlledUnits.Num() > 0)
+		if (SelectedObjects.Num() > 0)
 		{
 			DoDeselectAllUnitsCommand();
 		}
-
 	}
 }
 
-const TArray<AStrategyUnit*>& AStrategyPlayerController::GetSelectedUnits()
+const TArray<TScriptInterface<ISntSelectable>>& AStrategyPlayerController::GetSelectedUnits() const
 {
-	return ControlledUnits;
+	return SelectedObjects;
 }
 
 float AStrategyPlayerController::GetDefaultZoomPercentage() const
@@ -255,11 +295,16 @@ void AStrategyPlayerController::SelectClick(const FInputActionValue& Value)
 {
 	// get the cursor location
 	FVector CursorLocation;
+	AActor* HitActor = nullptr;
 
-	if (GetLocationUnderCursor(CursorLocation))
+	if (GetLocationUnderCursor(CursorLocation, HitActor))
 	{
 		// select at the cursor
-		DoSelectCommand(CursorLocation, false);
+		DoSelectCommand(CursorLocation, false, HitActor);
+	}
+	else
+	{
+		ApplySelection(SelectedObjects, TScriptInterface<ISntSelectable>(), false);
 	}
 }
 
@@ -267,11 +312,12 @@ void AStrategyPlayerController::SelectClickAdditive(const FInputActionValue& Val
 {
 	// get the cursor location
 	FVector CursorLocation;
+	AActor* HitActor = nullptr;
 
-	if (GetLocationUnderCursor(CursorLocation))
+	if (GetLocationUnderCursor(CursorLocation, HitActor))
 	{
 		// additive select at the cursor
-		DoSelectCommand(CursorLocation, true);
+		DoSelectCommand(CursorLocation, true, HitActor);
 	}
 }
 
@@ -372,12 +418,57 @@ void AStrategyPlayerController::TouchSecondaryCompleted(const FInputActionValue&
 	}
 }
 
-bool AStrategyPlayerController::DoSelectCommand(const FVector& SelectLocation, bool bAdditiveSelection)
+void AStrategyPlayerController::ApplySelection(
+	TArray<TScriptInterface<ISntSelectable>>& SelectionSet,
+	const TScriptInterface<ISntSelectable>& Picked,
+	bool bAdditiveSelection)
 {
-	// deselect any units unless this is an additive selection
 	if (!bAdditiveSelection)
 	{
-		DoDeselectAllUnitsCommand();
+		for (const TScriptInterface<ISntSelectable>& Entry : SelectionSet)
+		{
+			if (IsUsableSelectable(Entry))
+			{
+				Entry->OnSntDeselected();
+			}
+		}
+		SelectionSet.Empty();
+	}
+
+	if (!IsUsableSelectable(Picked))
+	{
+		return;
+	}
+
+	const int32 ExistingIndex = FindSelectionIndex(SelectionSet, Picked);
+	if (ExistingIndex != INDEX_NONE)
+	{
+		if (IsUsableSelectable(SelectionSet[ExistingIndex]))
+		{
+			SelectionSet[ExistingIndex]->OnSntDeselected();
+		}
+		SelectionSet.RemoveAt(ExistingIndex);
+		return;
+	}
+
+	SelectionSet.Add(Picked);
+	Picked->OnSntSelected();
+}
+
+bool AStrategyPlayerController::DoSelectCommand(
+	const FVector& SelectLocation,
+	bool bAdditiveSelection,
+	AActor* HitActor)
+{
+	// Static city actors can be selected directly from the cursor visibility
+	// trace, while existing Pawn/Character units still come from the ECC_Pawn
+	// overlap below. Both paths only mutate local presentation feedback state;
+	// persistent simulation records remain authoritative.
+	TScriptInterface<ISntSelectable> HitSelectable = MakeSelectableInterface(HitActor);
+	if (IsUsableSelectable(HitSelectable))
+	{
+		ApplySelection(SelectedObjects, HitSelectable, bAdditiveSelection);
+		return true;
 	}
 
 	// do an overlap test at the cursor location
@@ -393,88 +484,56 @@ bool AStrategyPlayerController::DoSelectCommand(const FVector& SelectLocation, b
 
 	if (GetWorld()->OverlapMultiByObjectType(OutOverlaps, SelectLocation, FQuat::Identity, ObjectParams, CollisionSphere, QueryParams))
 	{
-		// find the first unit we've overlapped
+		// find the first selectable we've overlapped
 		for (const FOverlapResult& CurrentOverlap : OutOverlaps)
 		{
-			if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentOverlap.GetActor()))
+			TScriptInterface<ISntSelectable> OverlappedSelectable = MakeSelectableInterface(CurrentOverlap.GetActor());
+			if (IsUsableSelectable(OverlappedSelectable))
 			{
-				// is this unit already selected?
-				if (ControlledUnits.Contains(CurrentUnit))
-				{
-					// deselect the unit
-					ControlledUnits.Remove(CurrentUnit);
-
-					CurrentUnit->UnitDeselected();
-				}
-				else
-				{
-					// select the unit
-					ControlledUnits.Add(CurrentUnit);
-
-					CurrentUnit->UnitSelected();
-				}
-
-				// found a unit
+				ApplySelection(SelectedObjects, OverlappedSelectable, bAdditiveSelection);
 				return true;
 			}
 		}
 	}
 
-	// didn't find a unit
+	if (!bAdditiveSelection)
+	{
+		ApplySelection(SelectedObjects, TScriptInterface<ISntSelectable>(), false);
+	}
 	return false;
 }
 
 void AStrategyPlayerController::DoSelectAllUnitsOnScreenCommand()
 {
-	// get all units on the level
-	TArray<AActor*> Units;
+	TArray<AActor*> SelectableActors;
+	UGameplayStatics::GetAllActorsWithInterface(this, USntSelectable::StaticClass(), SelectableActors);
 
-	UGameplayStatics::GetAllActorsOfClass(this, AStrategyUnit::StaticClass(), Units);
-
-	// process each unit
-	for (AActor* CurrentActor : Units)
+	for (AActor* CurrentActor : SelectableActors)
 	{
-		if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentActor))
+		if (IsValid(CurrentActor) && CurrentActor->WasRecentlyRendered(0.2f))
 		{
-			// is the unit is not already selected, and is on screen?
-			if (!ControlledUnits.Contains(CurrentUnit) && CurrentUnit->WasRecentlyRendered(0.2f))
+			TScriptInterface<ISntSelectable> Selectable = MakeSelectableInterface(CurrentActor);
+			if (IsUsableSelectable(Selectable) && FindSelectionIndex(SelectedObjects, Selectable) == INDEX_NONE)
 			{
-				// select the unit
-				ControlledUnits.Add(CurrentUnit);
-
-				CurrentUnit->UnitSelected();
+				ApplySelection(SelectedObjects, Selectable, true);
 			}
 		}
-		
 	}
 }
 
 void AStrategyPlayerController::DoDeselectAllUnitsCommand()
 {
-	// deselect each unit
-	for (AStrategyUnit* CurrentUnit : ControlledUnits)
-	{
-		if (IsValid(CurrentUnit))
-		{
-			CurrentUnit->UnitDeselected();
-		}
-	}
-
-	// clear the selection list
-	ControlledUnits.Empty();
+	ApplySelection(SelectedObjects, TScriptInterface<ISntSelectable>(), false);
 }
 
 void AStrategyPlayerController::DoToggleSelectAllUnitsCommand()
 {
-	// do we have units selected?
-	if (ControlledUnits.Num() > 0)
+	if (SelectedObjects.Num() > 0)
 	{
-		// deselect all units
 		DoDeselectAllUnitsCommand();
 	}
 	else
 	{
-		// select all units on screen
 		DoSelectAllUnitsOnScreenCommand();
 	}
 }
@@ -501,17 +560,18 @@ void AStrategyPlayerController::DoCameraDragScrollCommand(const FVector2D& Curre
 
 void AStrategyPlayerController::DoMoveUnitsCommand(const FVector& GoalLocation)
 {
-	if (ControlledUnits.Num() > 0)
+	const TArray<AStrategyUnit*> SelectedUnits = GatherSelectedUnits(SelectedObjects);
+	if (SelectedUnits.Num() > 0)
 	{
 		// find the closest unit to the goal
 		AStrategyUnit* ClosestUnit = GetClosestSelectedUnitToLocation(GoalLocation);
 
 		// tell each unit to move to the location
-		for (AStrategyUnit* CurrentUnit : ControlledUnits)
+		for (AStrategyUnit* CurrentUnit : SelectedUnits)
 		{
 			if (IsValid(CurrentUnit))
 			{
-				CurrentUnit->MoveToLocation(GoalLocation, CurrentUnit == ClosestUnit, ControlledUnits);
+				CurrentUnit->MoveToLocation(GoalLocation, CurrentUnit == ClosestUnit, SelectedUnits);
 			}
 		}
 
@@ -570,9 +630,10 @@ AStrategyUnit* AStrategyPlayerController::GetClosestSelectedUnitToLocation(FVect
 	// closest unit and distance
 	AStrategyUnit* OutUnit = nullptr;
 	float Closest = 0.0f;
+	const TArray<AStrategyUnit*> SelectedUnits = GatherSelectedUnits(SelectedObjects);
 
 	// process each unit on the list
-	for (AStrategyUnit* CurrentUnit : ControlledUnits)
+	for (AStrategyUnit* CurrentUnit : SelectedUnits)
 	{
 		if (IsValid(CurrentUnit))
 		{
@@ -624,8 +685,15 @@ FVector2D AStrategyPlayerController::GetMouseLocationForPlayer()
 
 bool AStrategyPlayerController::GetLocationUnderCursor(FVector& Location)
 {
+	AActor* HitActor = nullptr;
+	return GetLocationUnderCursor(Location, HitActor);
+}
+
+bool AStrategyPlayerController::GetLocationUnderCursor(FVector& Location, AActor*& HitActor)
+{
 	// trace the visibility channel at the cursor location
 	FHitResult OutHit;
+	HitActor = nullptr;
 
 	GetHitResultUnderCursorByChannel(SelectionTraceChannel, false, OutHit);
 
@@ -633,6 +701,7 @@ bool AStrategyPlayerController::GetLocationUnderCursor(FVector& Location)
 	if (OutHit.bBlockingHit)
 	{
 		Location = OutHit.Location;
+		HitActor = OutHit.GetActor();
 		return true;
 	}
 

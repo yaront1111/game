@@ -79,6 +79,16 @@ void AStrategyUnit::UnitDeselected()
 	BP_UnitDeselected();
 }
 
+void AStrategyUnit::OnSntSelected()
+{
+	UnitSelected();
+}
+
+void AStrategyUnit::OnSntDeselected()
+{
+	UnitDeselected();
+}
+
 void AStrategyUnit::Interact(AStrategyUnit* Interactor)
 {
 	// ensure the interactor is valid

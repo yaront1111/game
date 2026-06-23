@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "SntSelectable.h"
 #include "StrategyPlayerController.generated.h"
 
 class AStrategyPawn;
@@ -153,8 +154,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Selection")
 	TEnumAsByte<ETraceTypeQuery> SelectionTraceChannel;
 
-	/** Currently selected unit list */
-	TArray<AStrategyUnit*> ControlledUnits;
+	/** Currently selected presentation objects. This is not authoritative simulation state. */
+	UPROPERTY(Transient)
+	TArray<TScriptInterface<ISntSelectable>> SelectedObjects;
 
 public:
 
@@ -172,11 +174,11 @@ public:
 
 public:
 
-	/** Updates selected units from the HUD's drag select box */
-	void DragSelectUnits(const TArray<AStrategyUnit*>& Units);
+	/** Updates selected objects from the HUD's drag select box */
+	void DragSelectUnits(const TArray<TScriptInterface<ISntSelectable>>& Selectables);
 
-	/** Passes the list of selected units */
-	const TArray<AStrategyUnit*>& GetSelectedUnits();
+	/** Passes the local presentation selection set */
+	const TArray<TScriptInterface<ISntSelectable>>& GetSelectedUnits() const;
 
 	/** Returns the default camera zoom percentage value */
 	float GetDefaultZoomPercentage() const;
@@ -245,8 +247,14 @@ protected:
 
 public:
 
-	/** Attempt to select or deselect a unit near the given location. Supports additive selection modifier. */
-	bool DoSelectCommand(const FVector& SelectLocation, bool bAdditiveSelection);
+	/** Applies one selection interaction to a local presentation set. */
+	static void ApplySelection(
+		TArray<TScriptInterface<ISntSelectable>>& SelectionSet,
+		const TScriptInterface<ISntSelectable>& Picked,
+		bool bAdditiveSelection);
+
+	/** Attempt to select or deselect a selectable near the given location. Supports additive selection modifier. */
+	bool DoSelectCommand(const FVector& SelectLocation, bool bAdditiveSelection, AActor* HitActor = nullptr);
 
 	/** Attempts to select all units on screen */
 	void DoSelectAllUnitsOnScreenCommand();
@@ -282,6 +290,9 @@ protected:
 
 	/** Attempts to get the world location under the cursor, returns true if successful */
 	bool GetLocationUnderCursor(FVector& Location);
+
+	/** Attempts to get the world location and hit actor under the cursor, returns true if successful */
+	bool GetLocationUnderCursor(FVector& Location, AActor*& HitActor);
 
 	/** Attempts to get the world location under the Touch 1 finger, returns true if successful */
 	bool GetLocationUnderFinger(FVector& Location);
