@@ -17,8 +17,6 @@ public class sentinal : ModuleRules
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem",
-			"StateTreeModule",
-			"GameplayStateTreeModule",
 			"Niagara",
 			"UMG",
 			"Slate"
@@ -32,10 +30,6 @@ public class sentinal : ModuleRules
 			"sentinal/Simulation",
 			"sentinal/Variant_Strategy",
 			"sentinal/Variant_Strategy/UI",
-			"sentinal/Variant_TwinStick",
-			"sentinal/Variant_TwinStick/AI",
-			"sentinal/Variant_TwinStick/Gameplay",
-			"sentinal/Variant_TwinStick/UI",
 			"sentinal/World",
 			"sentinal/UI"
 		});
