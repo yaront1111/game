@@ -31,6 +31,9 @@ struct FSntBuildingInspectorView
 	FText TypeText;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Sentinal|UI")
+	FText DistrictText;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Sentinal|UI")
 	FText StatusText;
 
 	/** Human-readable entity id - presentation/debug only, never a database key. */
@@ -46,6 +49,9 @@ struct FSntBuildingInspectorView
 
 	/** Project an ambient-vehicle record into the same by-value presentation view. */
 	static FSntBuildingInspectorView FromVehicleRecord(const FSntVehicleRecord& Record, FSntEntityId Id);
+
+	/** Resolve a machine definition tag to a player-facing type name, never the raw tag. */
+	static FText ResolveTypeText(FName DefinitionTag);
 
 	/**
 	 * Resolve an ST_CityHUD string-table key to FText with an explicit fallback. Shared by

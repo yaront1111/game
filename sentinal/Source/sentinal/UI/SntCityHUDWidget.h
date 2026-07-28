@@ -10,6 +10,7 @@ struct FSntBuildingRecord;
 struct FSntBuildingInspectorView;
 class UTextBlock;
 class UCanvasPanel;
+class UBorder;
 class USntBuildingInspectorWidget;
 
 /**
@@ -93,6 +94,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> AlertCountText;
+
+	/** Glass backing panel behind the top bar (style only; inherits the HUD's HitTestInvisible). */
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> TopBarPanel;
 
 	UPROPERTY(Transient)
 	TObjectPtr<USntBuildingInspectorWidget> InspectorWidget;

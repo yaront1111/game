@@ -7,6 +7,7 @@
 #include "SntBuildingInspectorWidget.generated.h"
 
 struct FSntBuildingInspectorView;
+class UHorizontalBox;
 class UTextBlock;
 
 /**
@@ -39,6 +40,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> TypeText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> DistrictRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> DistrictText;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> StatusText;

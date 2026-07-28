@@ -41,14 +41,15 @@ bool FSntCityHUDSummaryTest::RunTest(const FString& Parameters)
 			ActiveStatus.ToString(), DamagedStatus.ToString());
 	}
 
-	// (4) TypeText derived from DefinitionTag is non-empty and reflects the tag.
+	// (4) Missing Type.* entries use a friendly placeholder and never expose the machine tag.
 	{
 		FSntBuildingRecord Record;
-		Record.DefinitionTag = FName(TEXT("Downtown.Tower"));
+		Record.DefinitionTag = FName(TEXT("Missing.Machine.Tag"));
 		const FText TypeText = USntCityHUDWidget::BuildSummaryFromRecord(Record).TypeText;
-		TestFalse(TEXT("Type text non-empty"), TypeText.IsEmpty());
-		TestTrue(TEXT("Type text reflects the definition tag"),
-			TypeText.ToString().Contains(TEXT("Downtown.Tower")));
+		TestEqual(TEXT("Missing type key uses the friendly placeholder"),
+			TypeText.ToString(), FString(TEXT("Unknown Type")));
+		TestNotEqual(TEXT("Missing type key never exposes the raw tag"),
+			TypeText.ToString(), Record.DefinitionTag.ToString());
 	}
 
 	// (1) Known key present in ST_CityHUD -> resolved from the table: non-empty, not the

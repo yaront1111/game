@@ -3,10 +3,12 @@
 #include "SntCityHUDWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Internationalization/StringTable.h"
 #include "Internationalization/StringTableCore.h"
@@ -66,6 +68,21 @@ namespace
 		default:                            return FName(TEXT("Status.Unknown"));
 		}
 	}
+
+	// Top-bar visual style (modern dark glass): translucent charcoal panel, grey labels, cyan values.
+	const FLinearColor GTopBarGlass(0.02f, 0.03f, 0.05f, 0.65f);
+	const FLinearColor GLabelColor(0.72f, 0.76f, 0.82f, 1.0f);
+	const FLinearColor GValueColor(0.25f, 0.85f, 0.95f, 1.0f);
+	const FLinearColor GSeparatorColor(1.0f, 1.0f, 1.0f, 0.18f);
+
+	// Restyle the block's default Roboto font in place (size + typeface) — no new font asset.
+	FSlateFontInfo StyledFont(const UTextBlock& Source, const int32 Size, const FName Typeface)
+	{
+		FSlateFontInfo Font = Source.GetFont();
+		Font.Size = Size;
+		Font.TypefaceFontName = Typeface;
+		return Font;
+	}
 }
 
 FSntSelectionSummary USntCityHUDWidget::BuildSummaryFromRecord(const FSntBuildingRecord& Record)
@@ -74,9 +91,7 @@ FSntSelectionSummary USntCityHUDWidget::BuildSummaryFromRecord(const FSntBuildin
 	Summary.bHasSelection = true;
 	Summary.DisplayName = ResolveTableText(Record.DisplayNameKey, LOCTEXT("Summary.UnnamedBuilding", "Unnamed Building"));
 	Summary.StatusText = ResolveTableText(StatusTableKey(Record.Status), StatusFallbackText(Record.Status));
-	Summary.TypeText = Record.DefinitionTag.IsNone()
-		? LOCTEXT("Summary.UnknownType", "Unknown Type")
-		: FText::FromName(Record.DefinitionTag);
+	Summary.TypeText = FSntBuildingInspectorView::ResolveTypeText(Record.DefinitionTag);
 	return Summary;
 }
 
@@ -114,15 +129,69 @@ void USntCityHUDWidget::BuildTopBar(UCanvasPanel& Root)
 	CreditsText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CreditsText"));
 	AlertCountText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("AlertCountText"));
 
-	for (UTextBlock* Block : { ClockSpeedText.Get(), CreditsText.Get(), AlertCountText.Get() })
-	{
-		if (UHorizontalBoxSlot* BoxSlot = TopBar->AddChildToHorizontalBox(Block))
-		{
-			BoxSlot->SetPadding(FMargin(12.f, 6.f));
-		}
-	}
+	// Seed the value blocks so the bar reads before BeginPlay pushes live values. Credits/Alerts are a
+	// display-only numeric "0" (FText::AsNumber, NOT an economy value/record); clock is a table placeholder.
+	// Empty fallback: stale Phase-1 fake data is superseded by the live authoritative clock that
+	// ASntCityHUD::UpdateClockDisplay pushes here, and a player-facing literal on the clock path would
+	// violate the rail. Topbar.ClockSpeed drives the pre-query frame when the table key is present.
+	ClockSpeedText->SetText(ResolveTableText(FName(TEXT("Topbar.ClockSpeed")), FText::GetEmpty()));
+	CreditsText->SetText(FText::AsNumber(0));
+	AlertCountText->SetText(FText::AsNumber(0));
 
-	if (UCanvasPanelSlot* TopSlot = Root.AddChildToCanvas(TopBar))
+	// A static grey LABEL + its cyan VALUE block, grouped so they read as one field.
+	auto AddField = [&](const FName LabelKey, const FText& LabelFallback, UTextBlock* ValueBlock)
+	{
+		UHorizontalBox* Group = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		Label->SetText(ResolveTableText(LabelKey, LabelFallback));
+		Label->SetColorAndOpacity(FSlateColor(GLabelColor));
+		Label->SetFont(StyledFont(*Label, 14, FName(TEXT("Regular"))));
+		if (UHorizontalBoxSlot* LabelSlot = Group->AddChildToHorizontalBox(Label))
+		{
+			LabelSlot->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+		}
+
+		ValueBlock->SetColorAndOpacity(FSlateColor(GValueColor));
+		ValueBlock->SetFont(StyledFont(*ValueBlock, 16, FName(TEXT("Bold"))));
+		if (UHorizontalBoxSlot* ValueSlot = Group->AddChildToHorizontalBox(ValueBlock))
+		{
+			ValueSlot->SetVerticalAlignment(VAlign_Center);
+		}
+
+		if (UHorizontalBoxSlot* GroupSlot = TopBar->AddChildToHorizontalBox(Group))
+		{
+			GroupSlot->SetPadding(FMargin(12.f, 6.f));
+			GroupSlot->SetVerticalAlignment(VAlign_Center);
+		}
+	};
+
+	// A 1px hairline separator between fields.
+	auto AddSeparator = [&]()
+	{
+		UImage* Separator = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		Separator->SetColorAndOpacity(GSeparatorColor);
+		Separator->SetDesiredSizeOverride(FVector2D(1.f, 18.f));
+		if (UHorizontalBoxSlot* SepSlot = TopBar->AddChildToHorizontalBox(Separator))
+		{
+			SepSlot->SetVerticalAlignment(VAlign_Center);
+		}
+	};
+
+	AddField(FName(TEXT("Topbar.ClockSpeedLabel")), FText::GetEmpty(), ClockSpeedText);
+	AddSeparator();
+	AddField(FName(TEXT("Topbar.CreditsLabel")), LOCTEXT("Topbar.CreditsLabel", "Credits"), CreditsText);
+	AddSeparator();
+	AddField(FName(TEXT("Topbar.AlertsLabel")), LOCTEXT("Topbar.AlertsLabel", "Alerts"), AlertCountText);
+
+	// Translucent charcoal "glass" backing panel hosting the bar.
+	TopBarPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("TopBarPanel"));
+	TopBarPanel->SetBrushColor(GTopBarGlass);
+	TopBarPanel->SetPadding(FMargin(16.f, 8.f));
+	TopBarPanel->SetContent(TopBar);
+
+	if (UCanvasPanelSlot* TopSlot = Root.AddChildToCanvas(TopBarPanel))
 	{
 		TopSlot->SetAnchors(FAnchors(0.f, 0.f));
 		TopSlot->SetAlignment(FVector2D(0.f, 0.f));

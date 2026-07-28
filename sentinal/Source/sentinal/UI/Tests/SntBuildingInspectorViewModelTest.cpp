@@ -68,8 +68,8 @@ bool FSntBuildingInspectorViewModelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("View is valid after selecting a known building"), ViewModel->HasValidView());
 	TestEqual(TEXT("DisplayName resolved from the record DisplayNameKey via ST_CityHUD"),
 		ViewModel->GetDisplayName().ToString(), FString(TEXT("Test Tower")));
-	TestEqual(TEXT("TypeText derived from DefinitionTag"),
-		ViewModel->GetTypeText().ToString(), FString(TEXT("Downtown.Tower")));
+	TestEqual(TEXT("TypeText resolves the friendly DefinitionTag label"),
+		ViewModel->GetTypeText().ToString(), FString(TEXT("Downtown Tower")));
 	TestEqual(TEXT("StatusText derived from ESntBuildingStatus::Active"),
 		ViewModel->GetStatusText().ToString(), FString(TEXT("Active")));
 	TestEqual(TEXT("DebugIdText is the entity id presentation form"),
