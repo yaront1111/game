@@ -1,9 +1,9 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
-	"VersionName": "0.1.0",
+	"Version": 2,
+	"VersionName": "0.2.0",
 	"FriendlyName": "Sentinal City Toolset",
-	"Description": "AI editor toolset + agent skills for building a good-looking, dense, retro-future strategy city in UE 5.8. Exposes high-level city operations (lighting/post 'look' preset, diorama camera, district block placement, GameMode fix) and a screenshot-assess-iterate workflow through Unreal's official Model Context Protocol / Toolset Registry. Editor-only dev tooling; nothing ships in the packaged game.",
+	"Description": "Editor-only UE 5.8 MCP bridge with four fixed PIE selection tools plus documented Sentinal city-look knowledge. Planned art-authoring operations are not implemented; no arbitrary console executor or shipping dependency.",
 	"Category": "AI Tools",
 	"CreatedBy": "Sentinal contributors",
 	"CreatedByURL": "",

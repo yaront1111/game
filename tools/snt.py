@@ -3,7 +3,12 @@ required struct params so each editor op is a single Python call. Built on tools
 
 Use from a python -c / heredoc:  import snt; print(snt.shot("baseline"))
 """
-import json, os, base64, importlib.util
+import base64
+import binascii
+import importlib.util
+import json
+import os
+from pathlib import Path
 
 _here = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("mcp", os.path.join(_here, "mcp.py"))
@@ -29,9 +34,11 @@ def sid():
 def call(ts, name, args=None, timeout=240):
     r = mcp.call_tool(sid(), "call_tool",
                       {"toolset_name": ts, "tool_name": name, "arguments": args or {}}, timeout)
-    res = (r or {}).get("result", {})
-    if res is None:
+    if not isinstance(r, dict) or "result" not in r:
         raise RuntimeError(f"{ts}.{name}: no result")
+    res = r["result"]
+    if not isinstance(res, dict):
+        raise RuntimeError(f"{ts}.{name}: invalid result")
     if res.get("isError"):
         raise RuntimeError(f"{ts}.{name}: " + _text(res)[:400])
     return res
@@ -44,6 +51,92 @@ def rv(res):
         return json.loads(_text(res)).get("returnValue")
     except Exception:
         return _text(res)
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+KEYED_IMAGE_FIELDS = ("returnValue", "image", "data", "content")
+
+
+def _iter_image_data_candidates(value, data_context=False, depth=0):
+    """Yield every plausible base64/data-URI image string in an MCP response.
+
+    Yields candidates rather than returning the first one: a real response can carry a
+    non-image `data` field (metadata) BEFORE the content block holding the actual PNG, so
+    committing to the first candidate sight-unseen throws away a valid image. Callers must
+    validate each candidate and keep going until one decodes to a PNG.
+    """
+    if depth > 12:
+        return
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.lower().startswith("data:image/") or data_context:
+            yield stripped
+        try:
+            decoded = json.loads(stripped)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return
+        yield from _iter_image_data_candidates(decoded, False, depth + 1)
+        return
+    if isinstance(value, list):
+        for item in value:
+            yield from _iter_image_data_candidates(item, False, depth + 1)
+        return
+    if not isinstance(value, dict):
+        return
+    if value.get("type") == "image":
+        yield from _iter_image_data_candidates(value.get("data"), True, depth + 1)
+    for key in KEYED_IMAGE_FIELDS:
+        if key in value:
+            yield from _iter_image_data_candidates(value[key], key == "data", depth + 1)
+    for key, item in value.items():
+        if key not in KEYED_IMAGE_FIELDS:
+            yield from _iter_image_data_candidates(item, False, depth + 1)
+
+
+def _decode_png_candidate(encoded):
+    """Decode one candidate string, returning PNG bytes or None if it is not a valid PNG."""
+    if encoded.lower().startswith("data:"):
+        header, separator, encoded = encoded.partition(",")
+        if not separator or ";base64" not in header.lower():
+            return None
+    try:
+        decoded = base64.b64decode("".join(encoded.split()), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if len(decoded) <= len(PNG_SIGNATURE) or not decoded.startswith(PNG_SIGNATURE):
+        return None
+    return decoded
+
+
+def _extract_png_bytes(payload):
+    checked = 0
+    for encoded in _iter_image_data_candidates(payload):
+        checked += 1
+        decoded = _decode_png_candidate(encoded)
+        if decoded is not None:
+            return decoded
+    if checked == 0:
+        raise RuntimeError("Capture returned no image data")
+    # Candidates are skipped individually on purpose (a metadata field can precede the real
+    # image), so report how many were rejected rather than failing with no detail at all.
+    raise RuntimeError(f"Capture did not return a non-empty PNG (rejected {checked} candidate(s))")
+
+
+def _write_png(payload, destination):
+    out = Path(destination)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    temporary = out.with_suffix(out.suffix + ".tmp")
+    temporary.write_bytes(_extract_png_bytes(payload))
+    temporary.replace(out)
+    return str(out)
+
+
+def capture_editor_image_to_file(destination, timeout=120):
+    """Capture the full editor application and write validated PNG bytes to disk."""
+    response = call(APP, "CaptureEditorImage", {}, timeout=timeout)
+    return _write_png(response, destination)
 
 # --- camera ---------------------------------------------------------------------------------
 def get_cam():
@@ -64,20 +157,7 @@ def shot(label="shot", transform=None, show_ui=False):
     res = call(APP, "CaptureViewport",
                {"captureTransform": xform, "annotations": NO_ANNOT, "bShowUI": show_ui})
     out = os.path.join(_here, "shots", f"{label}.png")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    b64 = None
-    for c in res.get("content", []):
-        if c.get("type") == "image" and c.get("data"):
-            b64 = c["data"]; break
-    if b64 is None:                       # UE returns it as returnValue.image.data (text json)
-        val = rv(res)
-        if isinstance(val, dict):
-            b64 = (val.get("image") or {}).get("data")
-    if not b64:
-        raise RuntimeError("CaptureViewport returned no image data")
-    with open(out, "wb") as f:
-        f.write(base64.b64decode(b64))
-    return out
+    return _write_png(res, out)
 
 # --- scene ----------------------------------------------------------------------------------
 def level():

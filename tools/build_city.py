@@ -9,6 +9,7 @@ Outliner folder ("City/..."). Idempotent (clean-slate first). Captures overview/
 Run: python tools/build_city.py
 """
 import time
+import remote_component_tools
 import snt
 
 # Throttle spawning so the editor processes/GCs between bursts (the full regen otherwise crashes
@@ -26,10 +27,11 @@ SNTBLD = "/Script/sentinal.SntBuilding"             # C++ record-backed selectab
 U = 100.0
 FMAT = "/Game/Sentinal/CityKit/Materials"
 def mat(n): return f"{FMAT}/MI_Snt_{n}.MI_Snt_{n}"
-GRASS = mat("Grass"); PARK = mat("Park"); ROOF = mat("Roof")
-# readable asphalt grey for roads (the kit's Ground_Rubble/Road is too dark to read at this light)
+GRASS = mat("Grass"); PARK = mat("ParkTex"); ROOF = mat("Roof")
+# H-1.5: project-owned procedural ground detail plus material-baked dashed centre lines.
+ROAD_V = mat("RoadTexV"); ROAD_H = mat("RoadTexH")
+PLAZA = mat("PlazaTex")
 KM = "/Game/ModularBuildingSet/materials"
-ROAD = mat("Asphalt")
 # our district code -> ESntDistrict enumerator name (set on ASntBuilding.District)
 DISTR = {"Down": "Downtown", "Civic": "Civic", "Commercial": "Commercial",
          "Residential": "Residential", "Industrial": "Industrial", "Slum": "Slum"}
@@ -39,10 +41,12 @@ def hsh(a, b):
 
 # ---- support materials (idempotent; first run creates, later runs reuse) ----
 # Greybox base colors are scaled ~0.62 vs the original flat-daylight values so they keep their
-# on-screen brightness at the brighter exposure (0.85) that the darker ModularBuildingSet kit needs.
+# on-screen brightness for the darker ModularBuildingSet kit. NOTE (H-1.1): the play-frame exposure is
+# locked at 0.35 in the cinematic block below (lower AutoExposureMin/Max == brighter; "0.85=brighter"
+# here was wrong — higher reads darker under ExtendDefaultLuminanceRange).
 EXTRA = {
     "Roof":     ((0.32, 0.32, 0.30, 1.0), 0.9),    # light rooftop trim
-    "Wall":     ((0.29, 0.28, 0.27, 1.0), 0.9),    # concrete curtain wall
+    "Wall":     ((0.17, 0.16, 0.145, 1.0), 0.95),  # defense: dark warm curtain wall, tone-distinct from buildings so the perimeter reads
     "Sidewalk": ((0.37, 0.37, 0.38, 1.0), 0.85),   # light-grey curb band
     "Dirt":     ((0.21, 0.16, 0.10, 1.0), 1.0),    # undeveloped lot
     "Trunk":    ((0.12, 0.08, 0.05, 1.0), 0.95),   # tree trunk
@@ -64,8 +68,8 @@ for nm, rgba in [("Roof", (0.32, 0.32, 0.30, 1.0)), ("Grass", (0.12, 0.26, 0.11,
 # hard-references these MICs, so they must exist before the C++ loads them).
 for nm, rgba in [("KitBrick_Red", (0.46, 0.23, 0.18, 1.0)), ("KitBrick_Beige", (0.55, 0.49, 0.39, 1.0)),
                  ("KitBrick_Grey", (0.42, 0.42, 0.44, 1.0)),
-                 ("Asphalt", (0.12, 0.12, 0.125, 1.0)), ("Curb", (0.26, 0.26, 0.27, 1.0))]:
-    rough = 0.82 if nm == "Asphalt" else (0.85 if nm == "Curb" else 0.92)
+                 ("Asphalt", (0.055, 0.052, 0.05, 1.0)), ("Curb", (0.26, 0.26, 0.27, 1.0))]:
+    rough = 0.96 if nm == "Asphalt" else (0.85 if nm == "Curb" else 0.92)   # dark matte asphalt: stops mirroring the blue sky
     try: snt.mi_create(f"MI_Snt_{nm}", rgba, roughness=rough)
     except Exception: pass
     try: snt.mi_color(mat(nm), rgba)
@@ -87,6 +91,14 @@ def place(mesh, name, cx, cy, sx, sy, sz, z_base, m, yaw=0.0, folder=None):
         except Exception: pass
     _throttle()
     return a
+
+def ground(name, cx, cy, sx, sy, z_base, material, folder):
+    """Place presentation-only ground that never contributes collision or nav."""
+    actor = place(PLANE, name, cx, cy, sx, sy, 1, z_base, material, folder=folder)
+    component = snt.ref(actor) + ".StaticMeshComponent0"
+    snt.set_props(component, {"bCanEverAffectNavigation": False})
+    remote_component_tools.set_no_collision(component)
+    return actor
 
 def building(name, cx, cy, fp, H, d, seed):
     r = snt.spawn_building(SNTBLD, name, {"x": cx, "y": cy, "z": 0.0},
@@ -212,13 +224,13 @@ hbounds = [(LO, [True] * N), (HI, [True] * N)] + \
 for xg, pres in vbounds:
     for s, e in runs(pres):
         cy = (centers[s] + centers[e]) / 2; ln = (e - s + 1) * STEP / 100
-        place(PLANE, f"Walk_V_{int(xg)}_{s}", xg, cy, SW, ln, 1, 1.4, SIDEWALK, folder="City/Roads")
-        place(PLANE, f"Road_V_{int(xg)}_{s}", xg, cy, RW, ln, 1, 2.0, ROAD, folder="City/Roads")
+        ground(f"Walk_V_{int(xg)}_{s}", xg, cy, SW, ln, 1.4, SIDEWALK, "City/Roads")
+        ground(f"Road_V_{int(xg)}_{s}", xg, cy, RW, ln, 2.0, ROAD_V, "City/Roads")
 for yg, pres in hbounds:
     for s, e in runs(pres):
         cx = (centers[s] + centers[e]) / 2; ln = (e - s + 1) * STEP / 100
-        place(PLANE, f"Walk_H_{int(yg)}_{s}", cx, yg, ln, SW, 1, 1.4, SIDEWALK, folder="City/Roads")
-        place(PLANE, f"Road_H_{int(yg)}_{s}", cx, yg, ln, RW, 1, 2.0, ROAD, folder="City/Roads")
+        ground(f"Walk_H_{int(yg)}_{s}", cx, yg, ln, SW, 1.4, SIDEWALK, "City/Roads")
+        ground(f"Road_H_{int(yg)}_{s}", cx, yg, ln, RW, 2.1, ROAD_H, "City/Roads")
 
 # ---- per-region content (footprints clamped to the superblock's clear area) ----
 nb = nt = nc = 0
@@ -264,8 +276,9 @@ def fill_built(cx, cy, clearx, cleary, d, sb):
 
 def fill_park(cx, cy, clearx, cleary, sb):
     global nt
-    place(PLANE, f"Park_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U, 1, 0.9, PARK, folder="City/Vegetation")
-    ncol = max(2, int(2 * clearx / 760)); nrow = max(2, int(2 * cleary / 760))
+    ground(f"Park_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U,
+           0.9, PARK, "City/Vegetation")
+    ncol = max(2, int(2 * clearx / 880)); nrow = max(2, int(2 * cleary / 880))  # H-1.5: sparser tree pitch (760->880) for readable, inhabited-not-cluttered parks
     for a in range(ncol):
         for b in range(nrow):
             tx = cx - clearx + (a + 0.5) * (2 * clearx / ncol) + (hsh(sb + a, b) - 0.5) * 280
@@ -274,7 +287,8 @@ def fill_park(cx, cy, clearx, cleary, sb):
 
 def fill_plaza(cx, cy, clearx, cleary, sb):
     global nc
-    place(PLANE, f"PlazaTile_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U, 1, 0.8, SIDEWALK, folder="City/Vehicles")
+    ground(f"PlazaTile_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U,
+           0.8, PLAZA, "City/Vehicles")
     ncol = max(1, int(2 * clearx / 760)); nrow = max(1, int(2 * cleary / 470))
     for a in range(ncol):
         for b in range(nrow):
@@ -295,23 +309,46 @@ for reg in regions:
         if d == "Commercial" and rr > 0.42:
             fill_plaza(cx, cy, clearx, cleary, sb); continue
         if d == "Industrial" and rr > 0.42:
-            place(PLANE, f"Dirt_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U, 1, 0.5, DIRT, folder="City/Lots")
+            ground(f"Dirt_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U,
+                   0.5, DIRT, "City/Lots")
             building(f"Bld_{int(cx)}_{int(cy)}_shed", cx, cy, 7.0, 4.0, "Industrial", sb); nb += 1
             place(CYL, f"Dirt_{int(cx)}_{int(cy)}_tank", cx + clearx * 0.4, cy - cleary * 0.4, 4.0, 4.0, 3.0, 0.5, ROOF, folder="City/Lots")
             continue
         fill_built(cx, cy, clearx, cleary, d, sb); continue
     # singleton cell
     if d == "Industrial" and rr > 0.58:
-        place(PLANE, f"Dirt_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U, 1, 0.5, DIRT, folder="City/Lots")
+        ground(f"Dirt_{int(cx)}_{int(cy)}", cx, cy, 2 * clearx / U, 2 * cleary / U,
+               0.5, DIRT, "City/Lots")
         continue
     if d not in ("Down", "Slum") and rr > 0.84:
         fill_park(cx, cy, clearx, cleary, sb); continue
     fill_built(cx, cy, clearx, cleary, d, sb)
     if d in ("Residential", "Civic", "Commercial"):              # street trees on the frontage
         for s, (tx, ty) in enumerate([(cx - 1040, cy), (cx + 1040, cy), (cx, cy - 1040), (cx, cy + 1040)]):
-            if hsh(reg["i0"] + s, reg["j0"] + s) > 0.4:
+            if hsh(reg["i0"] + s, reg["j0"] + s) > 0.55:  # H-1.5: preserve frontage negative space
                 tree(f"Tree_st_{int(cx)}_{int(cy)}_{s}", tx, ty, 0.7); nt += 1
 print("buildings:", nb, "trees:", nt, "cars:", nc, "regions:", len(regions))
+
+# ---- district identity signs (C++ ASntDistrictSign; pure representation; one per district) ----
+# A lit panel + UTextRenderComponent district name (FText from ST_CityHUD) + per-district accent,
+# floated above each district's tallest buildings so the label reads at the play pitch. Spawned here
+# so a regen reproduces them; the C++ actor resolves name+accent from the District prop (set_props
+# fires PostEditChangeProperty -> RebuildSign). Mirrors tools/place_district_signs.py (non-regen runner).
+def district_signs():
+    acc = {}
+    for rg in regions:
+        a = acc.setdefault(rg["d"], [0.0, 0.0, 0]); a[0] += rg["cx"]; a[1] += rg["cy"]; a[2] += 1
+    for d, (sx, sy, n) in acc.items():
+        if n == 0: continue
+        z = HR[d][1] * U + 500.0
+        r = snt.ref(snt.spawn_class("/Script/sentinal.SntDistrictSign", name=f"DistrictSign_{DISTR[d]}",
+                    location={"x": sx / n, "y": sy / n, "z": z}, rotation={"pitch": 0.0, "yaw": 0.0, "roll": 0.0}))
+        snt.set_props(r, {"District": DISTR[d]})
+        try: snt.set_folder(r, "City/Signs")
+        except Exception: pass
+        _throttle()
+district_signs()
+print("district signs placed")
 
 # ---- cars cruising the ring road ----
 for k, p in enumerate(range(int(-RING + 1500), int(RING), 2600)):
@@ -349,11 +386,19 @@ print("wall + bastions done")
 BASE = "/Game/Maps/LVL_City.LVL_City:PersistentLevel."
 try:
     snt.set_props(BASE + "DirectionalLight_0.LightComponent0",
-                  {"Intensity": 7.0, "bUseTemperature": True, "Temperature": 5300.0,
+                  {"Intensity": 15.0, "bUseTemperature": True, "Temperature": 4200.0,  # golden-dusk: warm low key (bare float, NO IntensityUnits); pairs with SkyAtmosphere
                    "LightSourceAngle": 0.6, "bAtmosphereSunLight": True,
                    "RelativeRotation": {"pitch": -26.0, "yaw": -128.0, "roll": 0.0}})  # low sun, long shadows
 except Exception as e: print("sun:", str(e)[:100])
-try: snt.set_props(BASE + "SkyLight_0.SkyLightComponent0", {"Intensity": 2.0})
+try: snt.set_props(BASE + "SkyLight_0.SkyLightComponent0",
+                   {"Intensity": 2.0, "bRealTimeCapture": True, "SourceType": "SLS_CapturedScene",
+                    # H-1.1b: neutralize the play-frame blue cast on shadow faces. The real-time
+                    # SkyAtmosphere capture is blue; warm the captured ambient (warm LightColor) AND
+                    # un-black the lower hemisphere with a warm fill so shadowed faces read warm-neutral
+                    # instead of blue. Ambient color/intensity only -> perf-neutral (no new pass).
+                    "bLowerHemisphereIsBlack": False,
+                    "LowerHemisphereColor": {"r": 0.5, "g": 0.36, "b": 0.24, "a": 1.0},
+                    "LightColor": {"r": 1.0, "g": 0.80, "b": 0.55, "a": 1.0}})
 except Exception as e: print("sky:", str(e)[:100])
 fog = next((snt.ref(a) for a in (snt.find(actor_type="/Script/Engine.ExponentialHeightFog") or [])), None)
 if fog:
@@ -361,24 +406,44 @@ if fog:
         comp = snt.get_props(fog, ["component"])
         fc = comp.get("component") if isinstance(comp, dict) else None
         if fc:
-            snt.set_props(snt.ref(fc), {"FogDensity": 0.012, "FogHeightFalloff": 0.2, "StartDistance": 1500.0,
-                                        "bEnableVolumetricFog": False})  # atmospheric haze for depth
+            snt.set_props(snt.ref(fc), {"FogDensity": 0.025, "FogHeightFalloff": 0.08, "StartDistance": 3000.0,
+                                        "bEnableVolumetricFog": True,
+                                        "FogInscatteringColor": {"r": 0.46, "g": 0.42, "b": 0.40, "a": 1.0}})  # de-void: warm haze dissolves the map edge
     except Exception as e: print("fog:", str(e)[:80])
 ppv = next((snt.ref(a) for a in (snt.find() or []) if "PostProcessVolume" in snt.ref(a)), None)
 if ppv:
     snt.set_props(ppv, {"Settings": {
         "bOverride_AutoExposureMethod": True, "AutoExposureMethod": "AEM_Histogram",
         "bOverride_AutoExposureBias": True, "AutoExposureBias": 0.0,
-        "bOverride_AutoExposureMinBrightness": True, "AutoExposureMinBrightness": 0.50,
-        "bOverride_AutoExposureMaxBrightness": True, "AutoExposureMaxBrightness": 0.50,
+        # Exposure LOCKED (min==max). EV100 under ExtendDefaultLuminanceRange: HIGHER == DARKER
+        # (mem:ue-mcp-lighting-pitfalls). de-toy: 0.45 keeps the frame readable WITHOUT blowing the
+        # (now much dimmer) window emissive to white. Pairs with sun 12 + sky 2.3 + low bloom.
+        "bOverride_AutoExposureMinBrightness": True, "AutoExposureMinBrightness": 0.33,
+        "bOverride_AutoExposureMaxBrightness": True, "AutoExposureMaxBrightness": 0.33,
         "bOverride_AutoExposureSpeedUp": True, "AutoExposureSpeedUp": 100.0,
         "bOverride_AutoExposureSpeedDown": True, "AutoExposureSpeedDown": 100.0,
-        "bOverride_BloomIntensity": True, "BloomIntensity": 0.55, "bOverride_BloomThreshold": True, "BloomThreshold": 0.4,
-        "bOverride_ColorSaturation": True, "ColorSaturation": {"x": 0.9, "y": 0.9, "z": 0.9, "w": 1.0},
-        "bOverride_ColorContrast": True, "ColorContrast": {"x": 1.12, "y": 1.12, "z": 1.12, "w": 1.0},
-        "bOverride_VignetteIntensity": True, "VignetteIntensity": 0.4,
-        "bOverride_AmbientOcclusionIntensity": True, "AmbientOcclusionIntensity": 0.7,
-        "bOverride_AmbientOcclusionRadius": True, "AmbientOcclusionRadius": 70.0}})
+        "bOverride_BloomIntensity": True, "BloomIntensity": 0.14, "bOverride_BloomThreshold": True, "BloomThreshold": 0.4,  # de-toy: bloom was amplifying the glowing windows
+        "bOverride_ColorSaturation": True, "ColorSaturation": {"x": 0.82, "y": 0.82, "z": 0.82, "w": 1.0},  # golden-dusk: restore midtone color now that the toy-glow/candy sources are tamed
+        "bOverride_ColorContrast": True, "ColorContrast": {"x": 1.16, "y": 1.16, "z": 1.16, "w": 1.0},  # de-toy: more depth
+        "bOverride_VignetteIntensity": True, "VignetteIntensity": 0.1,  # H-1.1: vignette cut 0.4->0.1 (DoD #2)
+        "bOverride_AmbientOcclusionIntensity": True, "AmbientOcclusionIntensity": 0.95,
+        "bOverride_AmbientOcclusionRadius": True, "AmbientOcclusionRadius": 90.0}})  # warmth now comes from the golden-dusk SkyAtmosphere, not a WB override
+
+# de-void: a dark context plain extends far beyond the wall; the volumetric fog swallows its edge so
+# the city sits IN a besieged plain instead of floating on a white tabletop. NoCollision + no-nav.
+try:
+    try: snt.mi_create("MI_Snt_Context", (0.065, 0.058, 0.05, 1.0), roughness=0.98)
+    except Exception: pass
+    _cp = snt.spawn_asset(PLANE, name="ContextGround", location={"x": 0, "y": 0, "z": -60},
+                          scale={"x": 2400, "y": 2400, "z": 1})
+    snt.set_material(_cp, mat("Context"))
+    _context_component = snt.ref(_cp) + ".StaticMeshComponent0"
+    snt.set_props(_context_component, {"bCanEverAffectNavigation": False})
+    remote_component_tools.set_no_collision(_context_component)
+    try: snt.set_folder(_cp, "City/Context")
+    except Exception: pass
+except Exception as e:
+    print("context plain:", str(e)[:100])
 
 # camera framing scales with the city's wall extent
 OV = Wt * 1.9

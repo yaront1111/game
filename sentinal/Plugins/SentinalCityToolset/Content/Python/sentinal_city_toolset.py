@@ -1,19 +1,8 @@
-"""
-Sentinal City Toolset — v0.1 (scaffold).
+"""Editor-only Sentinal tools registered through UE 5.8's first-party Toolset Registry.
 
-Registers a Sentinal-specific AI toolset on top of Unreal Engine 5.8's official Toolset
-Registry / Model Context Protocol, so an MCP client can build the retro-future strategy
-city with a few high-level calls instead of dozens of primitives.
-
-The concrete art-direction values used by `apply_city_look_preset` live in
-`../../Docs/city-look-recipe.md` (single source of truth for the look).
-
-IMPLEMENTATION NOTE
--------------------
-The exact `unreal.ToolsetDefinition` base class and the tool-registration decorator differ
-slightly across UE 5.8 point releases. To avoid shipping guessed signatures, the tool bodies
-below are intentionally thin and defensive: they are wired to the live API on first editor
-connect (see README "Status & roadmap"). Until then `register()` is a safe no-op that logs.
+Only the four fixed PIE-selection operations below are executable. Art-direction recipes remain
+documentation until implemented separately; this module intentionally exposes no arbitrary
+console command or reflected-function runner.
 """
 
 from __future__ import annotations
@@ -23,21 +12,32 @@ try:
 except Exception:  # importable outside the editor (linting / CI)
     unreal = None
 
+try:
+    import toolset_registry
+    from toolset_registry.registration import Registration
+except Exception as exc:  # unavailable outside the editor or before the EditorOnly plugin loads
+    toolset_registry = None
+    Registration = None
+    # Preserved so register() can explain WHY the four tools are missing. Staying silent here
+    # makes the whole bridge vanish with no trace when the editor loads the plugin.
+    _REGISTRY_UNAVAILABLE_CAUSE = exc
+else:
+    _REGISTRY_UNAVAILABLE_CAUSE = None
 
-# --- Art-direction defaults (mirror Docs/city-look-recipe.md) -------------------------------
 
+# Art-direction defaults mirror Docs/city-look-recipe.md but are not executable tools yet.
 GOLDEN_HOUR = {
     "sun_intensity": 8.0,
     "sun_temperature_k": 5200.0,
-    "sun_pitch_deg": -25.0,        # low golden-hour sun -> long readable shadows
-    "sun_yaw_deg": -130.0,         # shadows fall diagonally across the 45deg camera
+    "sun_pitch_deg": -25.0,
+    "sun_yaw_deg": -130.0,
     "skylight_intensity": 1.0,
     "fog_density": 0.015,
     "fog_height_falloff": 0.2,
     "fog_start_distance": 2000.0,
     "ppv_manual_ev100": 9.0,
     "ppv_bloom_intensity": 0.6,
-    "ppv_bloom_threshold": -1.0,   # let emissive windows bloom softly
+    "ppv_bloom_threshold": -1.0,
     "ppv_ao_intensity": 0.5,
     "ppv_saturation": 0.95,
     "ppv_contrast": 1.08,
@@ -47,24 +47,96 @@ GOLDEN_HOUR = {
 DIORAMA_CAMERA = {"fov_deg": 34.0, "pitch_deg": -35.0, "yaw_deg": 45.0}
 
 DISTRICT_COLORS = {
-    "civic": (0.18, 0.42, 0.85),       # blue
-    "market": (0.95, 0.68, 0.20),      # amber
-    "industrial": (0.30, 0.62, 0.36),  # green
-    "residential": (0.55, 0.35, 0.78), # violet
+    "civic": (0.18, 0.42, 0.85),
+    "market": (0.95, 0.68, 0.20),
+    "industrial": (0.30, 0.62, 0.36),
+    "residential": (0.55, 0.35, 0.78),
 }
 
 
-def register() -> None:
-    """Entry point called from init_unreal.py.
-
-    v0.1: log presence so we can confirm discovery in the editor. The real toolset
-    registration is wired against the live Toolset Registry API on first connect.
-    """
+def _require_pie_player_controller():
+    """Return PIE player controller zero or fail without mutating editor/game state."""
     if unreal is None:
+        raise RuntimeError("Unreal Python is unavailable")
+    editor = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+    world = editor.get_game_world() if editor is not None else None
+    if world is None:
+        raise RuntimeError("No PIE game world is running")
+    controller = unreal.GameplayStatics.get_player_controller(world, 0)
+    if controller is None:
+        raise RuntimeError("PIE player controller 0 is unavailable")
+    return controller
+
+
+if unreal is not None and toolset_registry is not None:
+    try:
+        @unreal.uclass()
+        class SntDebugSelectionToolset(unreal.ToolsetDefinition):
+            """Drive deterministic record-backed selection for PIE visual capture."""
+
+            @toolset_registry.tool_call
+            @staticmethod
+            def select_first_building() -> bool:
+                """Select the lowest-id live building through the normal click path."""
+                controller = _require_pie_player_controller()
+                return bool(controller.call_method("SntDebugSelectFirstBuilding"))
+
+            @toolset_registry.tool_call
+            @staticmethod
+            def select_first_vehicle() -> bool:
+                """Select the lowest-id live vehicle through the normal click path."""
+                controller = _require_pie_player_controller()
+                return bool(controller.call_method("SntDebugSelectFirstVehicle"))
+
+            @toolset_registry.tool_call
+            @staticmethod
+            def select_by_id(entity_id: str) -> bool:
+                """Select one live representation by strict decimal or SntEntityId(n) text."""
+                controller = _require_pie_player_controller()
+                return bool(controller.call_method("SntDebugSelectById", (entity_id,)))
+
+            @toolset_registry.tool_call
+            @staticmethod
+            def clear_selection() -> bool:
+                """Explicitly clear the local PIE presentation selection."""
+                controller = _require_pie_player_controller()
+                return bool(controller.call_method("SntDebugClearSelection"))
+
+        _registration = Registration([SntDebugSelectionToolset])
+    except Exception as exc:
+        # A missing/changed Toolset Registry or unreal.uclass API must not silently drop the
+        # bridge either; keep the cause so register() can report it. Deliberately does NOT
+        # raise: init_unreal.py imports this module during editor startup.
+        SntDebugSelectionToolset = None
+        _registration = None
+        _REGISTRY_UNAVAILABLE_CAUSE = exc
+else:
+    SntDebugSelectionToolset = None
+    _registration = None
+
+
+def register() -> None:
+    """Idempotently register the narrow selection toolset from init_unreal.py."""
+    if unreal is None:
+        # Imported outside the editor (linting / CI). There is nothing to register and no
+        # editor log to write to, so staying quiet here is correct.
+        return
+    if _registration is None or SntDebugSelectionToolset is None:
+        # Inside the editor the bridge is REQUIRED: returning quietly here is exactly what
+        # makes all four PIE-selection tools disappear from list_toolsets with no diagnostic,
+        # so report the preserved cause instead of failing silently.
+        unreal.log_warning(
+            "[SentinalCityToolset] Toolset Registry unavailable - the four PIE-selection tools "
+            f"are NOT registered. Cause: {_REGISTRY_UNAVAILABLE_CAUSE!r}"
+        )
+        return
+    if unreal.ToolsetRegistry.is_toolset_class_registered(SntDebugSelectionToolset):
+        unreal.log("[SentinalCityToolset] SntDebugSelectionToolset already registered.")
+        return
+    if not _registration.register():
+        unreal.log_warning("[SentinalCityToolset] Toolset Registry is unavailable.")
         return
     unreal.log(
-        "[SentinalCityToolset] v0.1 loaded. Look recipe at "
-        "Plugins/SentinalCityToolset/Docs/city-look-recipe.md. "
-        "Tools pending live-API wiring (apply_city_look_preset, set_diorama_camera, "
-        "place_district_block, fix_city_gamemode, screenshot)."
+        "[SentinalCityToolset] registered "
+        "sentinal_city_toolset.SntDebugSelectionToolset (four fixed PIE-selection tools)."
     )
