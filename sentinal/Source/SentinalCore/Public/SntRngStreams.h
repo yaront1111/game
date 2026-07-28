@@ -5,6 +5,7 @@
 #include "Containers/ChunkedArray.h"
 #include "CoreMinimal.h"
 #include "Math/RandomStream.h"
+#include "SntSnapshot.h"
 
 /**
  * Restricted, deterministic-only view onto a live named FRandomStream. FSntRngStreams::GetStream()
@@ -76,6 +77,23 @@ inline uint32 GetTypeHash(const FSntRngContextKey& Key)
 	return Hash;
 }
 
+/** Plain snapshot/hash view of one named stream's full canonical identity and current draw position. */
+struct FSntRngStreamState
+{
+	FName System;
+	uint64 EntityId = 0;
+	int32 Sequence = 0;
+	int32 CurrentSeed = 0;
+
+	bool operator==(const FSntRngStreamState& Other) const
+	{
+		return System == Other.System
+			&& EntityId == Other.EntityId
+			&& Sequence == Other.Sequence
+			&& CurrentSeed == Other.CurrentSeed;
+	}
+};
+
 /**
  * Named deterministic RNG provider (PRD §27.9, ADR-0002). Every authoritative random draw goes through
  * a per-context FRandomStream seeded from the campaign seed + a STABLE context key (system / entity /
@@ -87,12 +105,12 @@ inline uint32 GetTypeHash(const FSntRngContextKey& Key)
  */
 struct SENTINALCORE_API FSntRngStreams
 {
-	// Bumped only when Serialize's byte layout changes; leads the stream so formats stay distinguishable
+	// Bumped only when SerializeSnapshot's byte layout changes; leads the stream so formats distinguish
 	// (the versioned serialization-contract shared with FSntEntityIdAllocator / FSntSimClock). v2 stores
 	// each context's full canonical identity (system name string + entity id + sequence), not just a
 	// derived 32-bit hash, so a hash collision can never merge two entries on load either — v1 (hash-only
 	// identity) is not migratable and is rejected outright.
-	static constexpr uint8 RngStreamsArchiveVersion = 2;
+	SNT_SNAPSHOT_CONTRACT(FSntRngStreams, 2, 2);
 
 	FSntRngStreams() = default;
 
@@ -126,19 +144,20 @@ struct SENTINALCORE_API FSntRngStreams
 	int32 GetCampaignSeed() const { return CampaignSeed; }
 	int32 NumStreams() const { return StreamIndexByContext.Num(); }
 
+	/**
+	 * Canonical state order consumed by both snapshot saving and task-dffb3e46's determinism hasher:
+	 * lowercase System string (matching MakeContextHash normalization), then EntityId, then Sequence.
+	 * Context-key identity is already case-insensitive, so two live entries cannot tie on all three.
+	 * Snapshot entry ORDER is run-stable, but the written System string retains whichever casing was
+	 * registered first in the process; string CONTENT is therefore not a cross-run byte guarantee.
+	 */
+	TArray<FSntRngStreamState> GetCanonicalStreamStates() const;
+
 	// Round-trips campaign seed + every live stream's full context key + CURRENT position (so post-
 	// restore draws continue the identical sequence). Loading is transactional: the archive is fully
 	// parsed into a local scratch map first, and live state (CampaignSeed/Streams) is committed only once
 	// the ENTIRE parse validates — a bad version, negative/oversized count, truncated entry, or duplicate
 	// context key aborts via Ar.SetError() and leaves any pre-existing live state untouched (fail closed).
-	void Serialize(FArchive& Ar);
-
-	friend FArchive& operator<<(FArchive& Ar, FSntRngStreams& Rng)
-	{
-		Rng.Serialize(Ar);
-		return Ar;
-	}
-
 private:
 	// Base campaign seed; every per-context stream derives from this + its context hash.
 	int32 CampaignSeed = 0;

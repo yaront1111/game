@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "SntSnapshot.h"
 
 /**
  * Configuration for the authoritative fixed-step clock. The tick quantum is CONFIGURATION
@@ -39,10 +40,10 @@ struct SENTINALCORE_API FSntSimClockConfig
  */
 struct SENTINALCORE_API FSntSimClock
 {
-	// Bumped only when Serialize's byte layout changes; leads the serialized stream so older/newer
+	// Bumped only when SerializeSnapshot's byte layout changes; leads the stream so older/newer
 	// formats stay distinguishable. This is the versioned serialization-contract shared with
 	// FSntEntityIdAllocator (a Phase-2 rail: every snapshot-able type is born with it).
-	static constexpr uint8 ClockArchiveVersion = 2;
+	SNT_SNAPSHOT_CONTRACT(FSntSimClock, 2, 1);
 
 	FSntSimClock() = default;
 
@@ -52,7 +53,7 @@ struct SENTINALCORE_API FSntSimClock
 	{
 	}
 
-	// --- Read-only accessors (the only public view of clock state, besides Serialize) ---
+	// --- Read-only accessors (the only public view of clock state, besides SerializeSnapshot) ---
 
 	// Current authoritative tick (signed per ADR-0002; advances only via the driver).
 	int64 GetCurrentTick() const { return CurrentTick; }
@@ -75,16 +76,6 @@ struct SENTINALCORE_API FSntSimClock
 	 * never runs backward through the accumulator).
 	 */
 	static int64 AccumulateWholeTicks(int64& InOutRemainderUnits, int64 ElapsedUnits, int64 UnitsPerTick);
-
-	// Round-trips clock state behind a 1-byte version tag (the same operator saves and loads — the
-	// FArchive direction is picked by FArchive::IsLoading()). Mirrors FSntEntityIdAllocator.
-	void Serialize(FArchive& Ar);
-
-	friend FArchive& operator<<(FArchive& Ar, FSntSimClock& Clock)
-	{
-		Clock.Serialize(Ar);
-		return Ar;
-	}
 
 private:
 	// Converts one valid render delta to cumulative-rounded integer microseconds while preserving the

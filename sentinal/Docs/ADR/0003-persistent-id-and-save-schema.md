@@ -29,26 +29,47 @@ and runtime entities (mutable campaign state) must never be conflated.
 ## Serialization-contract pattern
 
 The save format above is built from one uniform serialization contract that every persisted value
-type follows. **H-5.3 implements this contract for `FSntEntityIdAllocator` — the pattern only, not
-the save/slot system** (no `USaveGame`, no slots, no subsystem wiring yet).
+type follows. Phase 2 delivers the contract shape, not the save/slot system: there is still no
+`USaveGame`, slot orchestration, or subsystem-level save pipeline.
 
-- **Shape.** Each persisted value type implements `void Serialize(FArchive&)` plus a delegating
-  `friend FArchive& operator<<(FArchive& Ar, T& V) { V.Serialize(Ar); return Ar; }`, so one code
-  path both saves and loads (`FArchive::IsLoading()` picks the direction) and the type streams
-  through any archive (`FMemoryWriter`/`FMemoryReader`, a file archive, a compressed proxy). Integer
-  byte order is normalised by `FArchive` — never hand-pack bytes.
-- **Leaf vs. aggregate.** A **leaf** value type (`FSntEntityId`) serialises its raw payload directly
-  (`Ar << Value`); its layout is fixed by the id contract and carries no independent version. A
-  **stateful/aggregate** serialiser (`FSntEntityIdAllocator`, and every future per-registry/snapshot
-  serialiser) leads with a 1-byte version tag, then the payload:
-  `uint8 Version = TArchiveVersion; Ar << Version; Ar << Payload;`. The leading tag makes format
-  evolution detectable: only `v1` exists today so the loader reads-and-advances the tag; once a `v2`
-  layout lands the loader branches on the tag, and an unknown/newer tag is its signal to migrate or
-  reject the save rather than silently misread trailing bytes.
-- **Phase-2 template.** Each registry/record gains a `SerializeSnapshot(FArchive&)` following the
-  aggregate rule (version tag + payload), and the save header composes those snapshots. The central
-  allocator Phase-2 persists is the **subsystem's** `IdAllocator` (the canonical counter shared into
-  both registries), not the registries' unused fallback instances.
+- **Delivered shape.** `SentinalCore/Public/SntSnapshot.h` defines
+  `SNT_SNAPSHOT_CONTRACT(Type, Version, MinSupportedVersion)` and
+  `FSntSnapshotHeader::SerializeVersionTag`. Each aggregate exposes
+  `SerializeSnapshot(FArchive&)` plus a delegating `operator<<`. On load, the header validates the
+  leading tag against `[MinSupportedSnapshotVersion, SnapshotVersion]`; an out-of-window tag calls
+  `Ar.SetError()` and emits a `LogSntSnapshot` Error instead of reading past an unknown layout.
+  Delivered version pairs are `FSntEntityIdAllocator` 1/1, `FSntSimClock` 2/1,
+  `FSntRngStreams` 2/2, `FSntBuildingRegistry` 1/1, and `FSntVehicleRegistry` 1/1.
+  `FSntEntityId` remains a leaf: it serializes only its raw payload and has no version tag.
+- **Registry ownership.** Registry snapshots exclude both their fallback `IdAllocator` and raw
+  `SharedAllocator` pointer. The owning subsystem persists its canonical allocator separately and
+  must call `SetSharedAllocator` again on each restored registry after loading.
+- **Two deliberate encodings.** `SerializeSnapshot` bytes are the SAVE format and deliberately are
+  NOT the determinism-hash input. Task-dffb3e46 owns an independent canonical byte stream
+  (`FSntDeterminismHasher`) so that a save-format version bump can never silently re-baseline the
+  determinism hash; a future reader must NOT unify them.
+- **RNG order.** `FSntRngStreams` saves entries through `GetCanonicalStreamStates()`, sorted by
+  lowercase system name, then EntityId, then Sequence, so entry order does not depend on TMap or
+  FName-index order. The written system string still carries whichever casing was registered first
+  in the process, so RNG snapshot bytes are order-stable but not guaranteed byte-identical across
+  runs—one more reason the save and hash encodings remain separate.
+- **Independent version axes.** This batch creates no shared version knob. Per-type
+  `SnapshotVersion`/`MinSupportedSnapshotVersion` govern saved snapshots;
+  `FSntSimStepOrder::StepOrderVersion` belongs to task-8001a62a; and
+  `FSntDeterminismHasher::HashFormatVersion` plus its hashed coverage word belong to
+  task-dffb3e46. Bumping a `SnapshotVersion` invalidates saved snapshots only and does not
+  re-baseline the determinism hash; bumping either of the other axes re-baselines recorded hashes
+  and does not invalidate saves.
+- **Ledger and an unassigned seam.** `FSntEventLedger` is not covered because the type does not
+  exist yet (task-67dc16d2 remains BACKLOG); no placeholder ledger was invented. Its adoption is the
+  three-line recipe in `SntSnapshot.h`, proven executable by
+  `Sentinal.Core.SnapshotContract.MacroOnlyAdoption`. Separately, ADR-0010's consequence that
+  pending commands persisted in a save reference the order/registry version has no snapshot path
+  yet: the dispatcher's pending-command queue is a `TUniquePtr` of a non-reflected polymorphic base.
+  That seam is unassigned and belongs to Epic 5.4.
+- **ADR carve-out.** ADR-0010's `### Implementation status` block is task-8001a62a's to append to;
+  every other section of ADR-0010 belongs to task-63e8777f. ADR-0002 is task-dffb3e46's; ADR-0003
+  is task-a1640b14's; ADR-0011 is task-44f86378's.
 
 ## Consequences
 

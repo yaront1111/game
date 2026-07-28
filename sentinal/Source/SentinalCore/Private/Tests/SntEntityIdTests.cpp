@@ -116,7 +116,7 @@ bool FSntEntityIdAllocatorSerializeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Serialized allocator produced bytes"), Bytes.Num() > 0);
 	TestEqual(TEXT("Serialized stream leads with the version tag"),
 		static_cast<int32>(Bytes[0]),
-		static_cast<int32>(FSntEntityIdAllocator::AllocatorArchiveVersion));
+		static_cast<int32>(FSntEntityIdAllocator::SnapshotVersion));
 
 	FSntEntityIdAllocator B;
 	FMemoryReader Reader(Bytes);

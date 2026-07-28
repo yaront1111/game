@@ -7,6 +7,7 @@
 #include "Math/UnrealMathUtility.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/Archive.h"
+#include "SntSnapshot.h"
 
 namespace
 {
@@ -125,15 +126,15 @@ int64 FSntSimClock::AdvanceByWholeTicks(int64 NumTicks)
 	return TicksToApply;
 }
 
-void FSntSimClock::Serialize(FArchive& Ar)
+void FSntSimClock::SerializeSnapshot(FArchive& Ar)
 {
-	uint8 Version = ClockArchiveVersion;
-	Ar << Version;
-	if (Ar.IsLoading() && (Version < 1 || Version > ClockArchiveVersion))
+	uint8 Version = 0;
+	if (!FSntSnapshotHeader::SerializeVersionTag(
+			Ar, SnapshotName(), SnapshotVersion, MinSupportedSnapshotVersion, Version))
 	{
-		Ar.SetError();
 		return;
 	}
+
 	Ar << CurrentTick;
 	Ar << RemainderMicros;
 	Ar << TickQuantumMs;

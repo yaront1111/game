@@ -178,7 +178,7 @@ bool FSntSimClockStepWholeTicksTest::RunTest(const FString& Parameters)
 
 	TArray<uint8> NearLimitBytes;
 	FMemoryWriter NearLimitWriter(NearLimitBytes);
-	uint8 Version = FSntSimClock::ClockArchiveVersion;
+	uint8 Version = FSntSimClock::SnapshotVersion;
 	int64 NearLimitTick = std::numeric_limits<int64>::max() - 2;
 	int64 RemainderMicros = 17;
 	int32 QuantumMs = FSntSimClockConfig::DefaultTickQuantumMs;
@@ -223,7 +223,7 @@ bool FSntSimClockSerializeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Serialized clock produced bytes"), Bytes.Num() > 0);
 	TestEqual(TEXT("Serialized stream leads with the version tag"),
 		static_cast<int32>(Bytes[0]),
-		static_cast<int32>(FSntSimClock::ClockArchiveVersion));
+		static_cast<int32>(FSntSimClock::SnapshotVersion));
 
 	FSntSimClock Restored; // default quantum 100
 	TestEqual(TEXT("Fresh clock defaults to 100 ms before load"), Restored.GetTickQuantumMs(), 100);

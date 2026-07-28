@@ -5,6 +5,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "SntRngStreams.h"
+#include "SntSnapshot.h"
 
 namespace SntRngStreamsTestsPrivate
 {
@@ -308,7 +309,7 @@ bool FSntRngStreamsSerializeTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Serialization did not error"), Writer.IsError());
 	TestTrue(TEXT("Serialized provider produced bytes"), Bytes.Num() > 0);
 	TestEqual(TEXT("Serialized stream leads with the version tag"),
-		static_cast<int32>(Bytes[0]), static_cast<int32>(FSntRngStreams::RngStreamsArchiveVersion));
+		static_cast<int32>(Bytes[0]), static_cast<int32>(FSntRngStreams::SnapshotVersion));
 
 	// Restore into a fresh provider and draw the next 5.
 	FSntRngStreams Restored;
@@ -401,6 +402,63 @@ bool FSntRngStreamsMultiContextRestoreTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FSntRngStreamsCanonicalStreamOrderTest,
+	"Sentinal.Core.RngStreams.CanonicalStreamOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FSntRngStreamsCanonicalStreamOrderTest::RunTest(const FString& Parameters)
+{
+	const FSntRngContextKey Contexts[] = {
+		FSntRngContextKey(TEXT("Traffic"), 1, 0),
+		FSntRngContextKey(TEXT("Econ"), 2, 5),
+		FSntRngContextKey(TEXT("Incident"), 3, 0),
+	};
+	FSntRngStreams Forward(1234);
+	FSntRngStreams Reverse(1234);
+	for (const FSntRngContextKey& Context : Contexts)
+	{
+		Forward.GetStream(Context.System, Context.EntityId, Context.Sequence);
+	}
+	for (int32 Index = UE_ARRAY_COUNT(Contexts) - 1; Index >= 0; --Index)
+	{
+		const FSntRngContextKey& Context = Contexts[Index];
+		Reverse.GetStream(Context.System, Context.EntityId, Context.Sequence);
+	}
+	for (const FSntRngContextKey& Context : Contexts)
+	{
+		for (int32 Draw = 0; Draw < 3; ++Draw)
+		{
+			TestEqual(
+				TEXT("Same context draw matches despite insertion order"),
+				Forward.GetStream(Context.System, Context.EntityId, Context.Sequence).GetUnsignedInt(),
+				Reverse.GetStream(Context.System, Context.EntityId, Context.Sequence).GetUnsignedInt());
+		}
+	}
+
+	const TArray<FSntRngStreamState> ForwardStates = Forward.GetCanonicalStreamStates();
+	const TArray<FSntRngStreamState> ReverseStates = Reverse.GetCanonicalStreamStates();
+	TestEqual(TEXT("Canonical state count"), ForwardStates.Num(), 3);
+	TestEqual(TEXT("Reverse canonical state count"), ReverseStates.Num(), 3);
+	if (ForwardStates.Num() != 3 || ReverseStates.Num() != 3)
+	{
+		return false;
+	}
+	TestTrue(TEXT("Canonical state contents ignore insertion order"), ForwardStates == ReverseStates);
+	TestEqual(TEXT("First canonical system"), ForwardStates[0].System, FName(TEXT("Econ")));
+	TestEqual(TEXT("Second canonical system"), ForwardStates[1].System, FName(TEXT("Incident")));
+	TestEqual(TEXT("Third canonical system"), ForwardStates[2].System, FName(TEXT("Traffic")));
+
+	TArray<uint8> ForwardBytes;
+	TArray<uint8> ReverseBytes;
+	FMemoryWriter ForwardWriter(ForwardBytes);
+	FMemoryWriter ReverseWriter(ReverseBytes);
+	ForwardWriter << Forward;
+	ReverseWriter << Reverse;
+	TestTrue(TEXT("Canonical save bytes ignore insertion order"), ForwardBytes == ReverseBytes);
+	return true;
+}
+
 // Wrong/unknown version byte must fail closed and leave any pre-existing live state untouched.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FSntRngStreamsHostileWrongVersionTest,
@@ -409,6 +467,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FSntRngStreamsHostileWrongVersionTest::RunTest(const FString& Parameters)
 {
+	AddExpectedErrorPlain(
+		SntSnapshot::VersionRejectedLogPrefix,
+		EAutomationExpectedErrorFlags::Contains,
+		1);
 	TArray<uint8> Bytes;
 	FMemoryWriter Writer(Bytes);
 	uint8 BadVersion = 99;
@@ -443,7 +505,7 @@ bool FSntRngStreamsHostileNegativeCountTest::RunTest(const FString& Parameters)
 {
 	TArray<uint8> Bytes;
 	FMemoryWriter Writer(Bytes);
-	uint8 Version = FSntRngStreams::RngStreamsArchiveVersion;
+	uint8 Version = FSntRngStreams::SnapshotVersion;
 	int32 CampaignSeedField = 1;
 	int32 Count = -1;
 	Writer << Version;
@@ -473,7 +535,7 @@ bool FSntRngStreamsHostileOversizedCountTest::RunTest(const FString& Parameters)
 {
 	TArray<uint8> Bytes;
 	FMemoryWriter Writer(Bytes);
-	uint8 Version = FSntRngStreams::RngStreamsArchiveVersion;
+	uint8 Version = FSntRngStreams::SnapshotVersion;
 	int32 CampaignSeedField = 1;
 	int32 Count = 1000000;
 	Writer << Version;
@@ -538,7 +600,7 @@ bool FSntRngStreamsHostileDuplicateEntryTest::RunTest(const FString& Parameters)
 
 	TArray<uint8> Bytes;
 	FMemoryWriter Writer(Bytes);
-	uint8 Version = FSntRngStreams::RngStreamsArchiveVersion;
+	uint8 Version = FSntRngStreams::SnapshotVersion;
 	int32 CampaignSeedField = 1;
 	int32 Count = 2;
 	Writer << Version;

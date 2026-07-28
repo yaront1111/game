@@ -7,6 +7,12 @@
 
 namespace SntRngStreamsPrivate
 {
+	struct FCanonicalSortRecord
+	{
+		FString SystemLower;
+		FSntRngStreamState State;
+	};
+
 	// FNV-1a 32-bit, byte-explicit (no reinterpret_cast of struct memory, so it is endianness/padding
 	// independent). This is the project-owned mixer backing MakeContextHash/DeriveStreamSeed — see the
 	// header comment on MakeContextHash for why engine GetTypeHash/HashCombine must not be used here.
@@ -99,25 +105,56 @@ FSntRngStreamHandle FSntRngStreams::GetStream(FName System, uint64 EntityId, int
 	return FSntRngStreamHandle(StreamStorage[NewIndex]);
 }
 
-void FSntRngStreams::Serialize(FArchive& Ar)
+TArray<FSntRngStreamState> FSntRngStreams::GetCanonicalStreamStates() const
 {
-	uint8 Version = RngStreamsArchiveVersion;
-	Ar << Version;
-	if (Ar.IsError())
+	using namespace SntRngStreamsPrivate;
+	TArray<FCanonicalSortRecord> SortRecords;
+	SortRecords.Reserve(StreamIndexByContext.Num());
+	for (const TPair<FSntRngContextKey, int32>& Pair : StreamIndexByContext)
+	{
+		check(StreamStorage.IsValidIndex(Pair.Value));
+		FSntRngStreamState State;
+		State.System = Pair.Key.System;
+		State.EntityId = Pair.Key.EntityId;
+		State.Sequence = Pair.Key.Sequence;
+		State.CurrentSeed = StreamStorage[Pair.Value].GetCurrentSeed();
+		SortRecords.Add({Pair.Key.System.ToString().ToLower(), MoveTemp(State)});
+	}
+
+	SortRecords.Sort([](const FCanonicalSortRecord& A, const FCanonicalSortRecord& B)
+	{
+		const int32 SystemComparison = A.SystemLower.Compare(B.SystemLower);
+		if (SystemComparison != 0)
+		{
+			return SystemComparison < 0;
+		}
+		if (A.State.EntityId != B.State.EntityId)
+		{
+			return A.State.EntityId < B.State.EntityId;
+		}
+		return A.State.Sequence < B.State.Sequence;
+	});
+
+	TArray<FSntRngStreamState> States;
+	States.Reserve(SortRecords.Num());
+	for (FCanonicalSortRecord& Record : SortRecords)
+	{
+		States.Add(MoveTemp(Record.State));
+	}
+	return States;
+}
+
+void FSntRngStreams::SerializeSnapshot(FArchive& Ar)
+{
+	uint8 Version = 0;
+	if (!FSntSnapshotHeader::SerializeVersionTag(
+			Ar, SnapshotName(), SnapshotVersion, MinSupportedSnapshotVersion, Version))
 	{
 		return;
 	}
 
 	if (Ar.IsLoading())
 	{
-		if (Version != RngStreamsArchiveVersion)
-		{
-			// No migration path: v1 identified a stream by hash alone, v2 by full canonical key. Refuse
-			// rather than misinterpret bytes (fail closed).
-			Ar.SetError();
-			return;
-		}
-
 		int32 LoadedCampaignSeed = 0;
 		Ar << LoadedCampaignSeed;
 
@@ -196,16 +233,16 @@ void FSntRngStreams::Serialize(FArchive& Ar)
 	{
 		Ar << CampaignSeed;
 
-		int32 Count = StreamIndexByContext.Num();
+		TArray<FSntRngStreamState> CanonicalStates = GetCanonicalStreamStates();
+		int32 Count = CanonicalStates.Num();
 		Ar << Count;
 
-		for (const TPair<FSntRngContextKey, int32>& Pair : StreamIndexByContext)
+		for (const FSntRngStreamState& State : CanonicalStates)
 		{
-			check(StreamStorage.IsValidIndex(Pair.Value));
-			FString SystemString = Pair.Key.System.ToString();
-			uint64 EntityId = Pair.Key.EntityId;
-			int32 Sequence = Pair.Key.Sequence;
-			int32 CurrentSeed = StreamStorage[Pair.Value].GetCurrentSeed();
+			FString SystemString = State.System.ToString();
+			uint64 EntityId = State.EntityId;
+			int32 Sequence = State.Sequence;
+			int32 CurrentSeed = State.CurrentSeed;
 			Ar << SystemString;
 			Ar << EntityId;
 			Ar << Sequence;
