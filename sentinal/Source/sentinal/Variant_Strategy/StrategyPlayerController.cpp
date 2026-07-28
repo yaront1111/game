@@ -20,9 +20,26 @@
 #include "StrategyTouchControls.h"
 #include "Widgets/Input/SVirtualJoystick.h"
 #include "sentinal.h"
+#include "NiagaraSystem.h"
+#include "NiagaraFunctionLibrary.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 
 namespace
 {
+constexpr double CursorFeedbackWorldScale = 6.0;
+constexpr double CursorFeedbackZLiftCm = 24.0;
+constexpr float CursorFeedbackFlashLifetimeSeconds = 0.75f;
+constexpr FLinearColor CursorFeedbackSuccessColor(0.05f, 0.9f, 0.15f, 1.0f);
+constexpr FLinearColor CursorFeedbackFailureColor(0.9f, 0.05f, 0.05f, 1.0f);
+const FName CursorFeedbackColorParameter(TEXT("Base Color"));
+
 bool IsUsableSelectable(const TScriptInterface<ISntSelectable>& Selectable)
 {
 	return Selectable.GetObject() != nullptr
@@ -77,6 +94,42 @@ AStrategyPlayerController::AStrategyPlayerController()
 {
 	// mouse cursor should always be shown
 	bShowMouseCursor = true;
+
+	// Editor-overridable defaults for the one-shot cursor select feedback FX. This is the
+	// ONLY place an FX asset path appears: the select logic reads the UPROPERTY fields only,
+	// so the FX stay data-driven (no asset paths in select logic). Mirrors the H-3.1 material
+	// constructor defaults. Each assignment is guarded so a missing asset leaves a null field
+	// (caught by the headless CDO test) rather than crashing CDO construction.
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> SuccessFinder(TEXT("/Game/TopDown/Cursor/FX_Cursor_Success"));
+	if (SuccessFinder.Succeeded())
+	{
+		CursorSelectSuccessFX = SuccessFinder.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FailureFinder(TEXT("/Game/TopDown/Cursor/FX_Cursor_Failure"));
+	if (FailureFinder.Succeeded())
+	{
+		CursorSelectFailureFX = FailureFinder.Object;
+	}
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> FlashMeshFinder(
+		TEXT("/Game/LevelPrototyping/Interactable/JumpPad/Assets/Meshes/SM_CircularGlow"));
+	if (FlashMeshFinder.Succeeded())
+	{
+		CursorFeedbackFlashMesh = FlashMeshFinder.Object;
+	}
+
+	// M_SimpleGlow/M_GradientGlow cannot be runtime-tinted (confirmed via MaterialTools.get_expressions;
+	// see SntSelectionFeedbackComponent.h) - their Color/Custom Prim Switch params are wired through a
+	// ParticleColor-vs-VectorParameter lerp that a plain (non-Niagara) mesh never selects away from
+	// ParticleColor. M_FlatCol (the project's existing district-ground-color material) wires its
+	// "Base Color" vector parameter directly to BaseColor, so it is genuinely tintable per-instance.
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlashMaterialFinder(
+		TEXT("/Game/LevelPrototyping/Materials/M_FlatCol"));
+	if (FlashMaterialFinder.Succeeded())
+	{
+		CursorFeedbackFlashMaterial = FlashMaterialFinder.Object;
+	}
 }
 
 void AStrategyPlayerController::BeginPlay()
@@ -300,10 +353,16 @@ void AStrategyPlayerController::SelectClick(const FInputActionValue& Value)
 	if (GetLocationUnderCursor(CursorLocation, HitActor))
 	{
 		// select at the cursor
-		DoSelectCommand(CursorLocation, false, HitActor);
+		const bool bSelected = DoSelectCommand(CursorLocation, false, HitActor);
+
+		// One-shot cursor feedback FX: success on a valid select, failure on an invalid
+		// ground/non-selectable click. Fire-and-forget presentation only - runs AFTER
+		// DoSelectCommand and never changes its result or the selection set.
+		SpawnCursorSelectFeedback(CursorLocation, bSelected);
 	}
 	else
 	{
+		// No blocking surface under the cursor -> no world location to anchor FX; just deselect.
 		ApplySelection(SelectedObjects, TScriptInterface<ISntSelectable>(), false);
 	}
 }
@@ -503,6 +562,126 @@ bool AStrategyPlayerController::DoSelectCommand(
 	return false;
 }
 
+const UNiagaraSystem* AStrategyPlayerController::GetCursorSelectSuccessFX() const
+{
+	return CursorSelectSuccessFX;
+}
+
+const UNiagaraSystem* AStrategyPlayerController::GetCursorSelectFailureFX() const
+{
+	return CursorSelectFailureFX;
+}
+
+const UStaticMesh* AStrategyPlayerController::GetCursorFeedbackFlashMesh() const
+{
+	return CursorFeedbackFlashMesh;
+}
+
+const UMaterialInterface* AStrategyPlayerController::GetCursorFeedbackFlashMaterial() const
+{
+	return CursorFeedbackFlashMaterial;
+}
+
+UNiagaraSystem* AStrategyPlayerController::ChooseCursorFX(bool bPositive, UNiagaraSystem* SuccessFX, UNiagaraSystem* FailureFX)
+{
+	// Pure, world-free routing. Null-safe by construction: returns whichever pointer was passed
+	// (possibly null), so a missing/BP-nulled FX simply yields a no-op spawn downstream.
+	return bPositive ? SuccessFX : FailureFX;
+}
+
+FLinearColor AStrategyPlayerController::ChooseCursorFlashColor(bool bPositive)
+{
+	return bPositive ? CursorFeedbackSuccessColor : CursorFeedbackFailureColor;
+}
+
+FTransform AStrategyPlayerController::MakeCursorFeedbackSpawnTransform(const FVector& Location)
+{
+	const FVector LiftedLocation = Location + FVector::UpVector * CursorFeedbackZLiftCm;
+	return FTransform(FQuat::Identity, LiftedLocation, FVector(CursorFeedbackWorldScale));
+}
+
+void AStrategyPlayerController::SpawnCursorSelectFeedback(const FVector& Location, bool bSelected)
+{
+	UWorld* World = GetWorld();
+	UNiagaraSystem* FX = ChooseCursorFX(bSelected, CursorSelectSuccessFX, CursorSelectFailureFX);
+	if (World == nullptr)
+	{
+		return;
+	}
+	const FTransform SpawnTransform = MakeCursorFeedbackSpawnTransform(Location);
+	if (FX != nullptr)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+			this, FX, SpawnTransform.GetLocation(), SpawnTransform.GetRotation().Rotator(), SpawnTransform.GetScale3D(),
+			true, true, ENCPoolMethod::None, true);
+	}
+	UStaticMesh* FlashMesh = CursorFeedbackFlashMesh;
+	if (FlashMesh == nullptr)
+	{
+		return;
+	}
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags |= RF_Transient;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AStaticMeshActor* FlashActor = World->SpawnActor<AStaticMeshActor>(
+		AStaticMeshActor::StaticClass(), SpawnTransform.GetLocation(), SpawnTransform.Rotator(), SpawnParameters);
+	if (FlashActor == nullptr)
+	{
+		return;
+	}
+	// Set the lifespan immediately once the actor exists, so it always self-destructs even if a
+	// later step below (component lookup, material) hits an unexpected null and returns early.
+	FlashActor->SetLifeSpan(CursorFeedbackFlashLifetimeSeconds);
+	UStaticMeshComponent* Flash = FlashActor->GetStaticMeshComponent();
+	if (Flash == nullptr)
+	{
+		return;
+	}
+	UMaterialInstanceDynamic* FlashMaterial = CursorFeedbackFlashMaterial != nullptr
+		? UMaterialInstanceDynamic::Create(CursorFeedbackFlashMaterial, this) : nullptr;
+	Flash->SetMobility(EComponentMobility::Movable);
+	Flash->SetStaticMesh(FlashMesh);
+	Flash->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Flash->SetGenerateOverlapEvents(false);
+	Flash->SetCanEverAffectNavigation(false);
+	Flash->SetCastShadow(false);
+	Flash->SetTranslucentSortPriority(100);
+	if (FlashMaterial != nullptr)
+	{
+		FlashMaterial->SetVectorParameterValue(CursorFeedbackColorParameter, ChooseCursorFlashColor(bSelected));
+		Flash->SetMaterial(0, FlashMaterial);
+	}
+	FlashActor->SetActorScale3D(SpawnTransform.GetScale3D());
+	FlashActor->SetActorEnableCollision(false);
+}
+
+#if WITH_EDITOR
+void AStrategyPlayerController::SntDebugCursorSelectFX(bool bSuccess)
+{
+	// Dev-only deterministic capture hook: resolve a world location under the cursor (falling
+	// back to the pawn, then the camera) and fire the REAL spawn path so the transient one-shot
+	// FX can be screenshotted on demand. Presentation only; gates no game logic.
+	FVector Location;
+	if (!GetLocationUnderCursor(Location))
+	{
+		if (const APawn* ControlledPawn = GetPawn())
+		{
+			Location = ControlledPawn->GetActorLocation();
+		}
+		else if (PlayerCameraManager != nullptr)
+		{
+			Location = PlayerCameraManager->GetCameraLocation();
+		}
+		else
+		{
+			Location = FVector::ZeroVector;
+		}
+	}
+
+	SpawnCursorSelectFeedback(Location, bSuccess);
+}
+#endif // WITH_EDITOR
+
 void AStrategyPlayerController::DoSelectAllUnitsOnScreenCommand()
 {
 	TArray<AActor*> SelectableActors;
@@ -538,18 +717,32 @@ void AStrategyPlayerController::DoToggleSelectAllUnitsCommand()
 	}
 }
 
+FVector AStrategyPlayerController::ComputeDragScrollWorldOffset(
+	const FVector2D& StartPos,
+	const FVector2D& CurrentPos,
+	float YawDegrees,
+	float InDragMultiplier)
+{
+	// on-screen movement delta, rotated into world space by the camera yaw and scaled by the drag multiplier
+	const FVector2D MoveDelta = StartPos - CurrentPos;
+	const FVector RotatedDelta = FRotator(0.0f, YawDegrees, 0.0f).RotateVector(FVector(MoveDelta.X, MoveDelta.Y, 0.0f));
+	return RotatedDelta * InDragMultiplier;
+}
+
+float AStrategyPlayerController::GetDragScrollYawDegrees() const
+{
+	// Base Strategy variant keeps the fixed isometric angle; the city controller overrides this to
+	// follow the live camera yaw so drag-scroll stays correct after the camera is rotated.
+	return -45.0f;
+}
+
 void AStrategyPlayerController::DoCameraDragScrollCommand(const FVector2D& CurrentCursorPosition)
 {
-	// subtract the starting position from the cursor to find the on-screen movement delta
-	FVector2D MoveDelta = StartingDragScrollPosition - CurrentCursorPosition;
-
-	// rotate the movement delta to match the isometric perspective
-	const FRotator IsoRotation(0.0f, -45.0f, 0.0f);
-
-	FVector RotatedDelta = IsoRotation.RotateVector(FVector(MoveDelta.X, MoveDelta.Y, 0.0f));
-
-	// apply drag
-	RotatedDelta *= DragMultiplier;
+	const FVector RotatedDelta = ComputeDragScrollWorldOffset(
+		StartingDragScrollPosition,
+		CurrentCursorPosition,
+		GetDragScrollYawDegrees(),
+		DragMultiplier);
 
 	// apply the offset to the camera pawn
 	if (ControlledCameraPawn)

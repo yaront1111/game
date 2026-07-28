@@ -10,6 +10,8 @@
 class AStrategyPawn;
 class UInputMappingContext;
 class UNiagaraSystem;
+class UStaticMesh;
+class UMaterialInterface;
 struct FInputActionValue;
 class AStrategyHUD;
 class UInputAction;
@@ -268,6 +270,14 @@ public:
 	/** Scrolls the camera based on a new screen coordinate */
 	void DoCameraDragScrollCommand(const FVector2D& CurrentCursorPosition);
 
+	/** Pure drag-scroll math: rotate the screen-space drag delta (StartPos - CurrentPos) by
+	 *  YawDegrees and scale by the drag multiplier. Static + world-free so it is unit-testable. */
+	static FVector ComputeDragScrollWorldOffset(
+		const FVector2D& StartPos,
+		const FVector2D& CurrentPos,
+		float YawDegrees,
+		float InDragMultiplier);
+
 	/** Attempts to move all selected units to the given location */
 	void DoMoveUnitsCommand(const FVector& GoalLocation);
 
@@ -281,6 +291,10 @@ public:
 	void DoCameraSetZoomPercentageCommand(float Percentage);
 
 protected:
+
+	/** Yaw (degrees) used to rotate drag-scroll screen deltas into world space. Base returns the
+	 *  fixed isometric angle; the city controller overrides this to follow the live camera yaw. */
+	virtual float GetDragScrollYawDegrees() const;
 
 	/** Sorts all controlled units based on their distance to the provided world location */
 	AStrategyUnit* GetClosestSelectedUnitToLocation(FVector TargetLocation);
@@ -305,4 +319,60 @@ protected:
 	/** Spawns the positive cursor effect */
 	UFUNCTION(BlueprintImplementableEvent, Category="Cursor", meta = (DisplayName="Cursor Feedback"))
 	void BP_CursorFeedback(FVector Location, bool bPositive);
+
+	// --- Cursor select success/failure feedback FX (H-3.5a) --------------------
+	// One-shot, fire-and-forget presentation feedback for a click result. These are
+	// wired to NO simulation record and gate NO game logic; they only react to the
+	// bool DoSelectCommand already returned. Asset refs are data-driven (editor-
+	// overridable UPROPERTY fields); the only asset path lives in the constructor
+	// default, never in the select logic.
+
+	/** Niagara FX played at the cursor on a VALID select. Data-driven, editor-overridable. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cursor")
+	TObjectPtr<UNiagaraSystem> CursorSelectSuccessFX;
+
+	/** Niagara FX played at the cursor on an INVALID (no selectable) click. Data-driven, editor-overridable. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cursor")
+	TObjectPtr<UNiagaraSystem> CursorSelectFailureFX;
+
+	/** Proven top-down ring mesh layered under the short success/failure Niagara burst. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cursor")
+	TObjectPtr<UStaticMesh> CursorFeedbackFlashMesh;
+
+	/** Solid-color material (data-driven default: M_FlatCol) tinted per-instance to make the flash mesh read green/red. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Cursor")
+	TObjectPtr<UMaterialInterface> CursorFeedbackFlashMaterial;
+
+	/** Spawns the one-shot cursor select feedback FX at Location: success FX when bSelected, else failure FX. */
+	void SpawnCursorSelectFeedback(const FVector& Location, bool bSelected);
+
+#if WITH_EDITOR
+	/** Dev-only: fires the real cursor-select FX path from the PIE console so the one-shot FX
+	 *  screenshot is deterministic and MCP-driveable. Presentation only; compiled out of shipping. */
+	UFUNCTION(Exec)
+	void SntDebugCursorSelectFX(bool bSuccess);
+#endif
+
+public:
+
+	/** Read-only presentation accessor (test/inspection) for the success cursor FX. */
+	const UNiagaraSystem* GetCursorSelectSuccessFX() const;
+
+	/** Read-only presentation accessor (test/inspection) for the failure cursor FX. */
+	const UNiagaraSystem* GetCursorSelectFailureFX() const;
+
+	/** Read-only presentation accessor for the proven top-down flash mesh. */
+	const UStaticMesh* GetCursorFeedbackFlashMesh() const;
+
+	/** Read-only presentation accessor for the material applied to cursor flash meshes. */
+	const UMaterialInterface* GetCursorFeedbackFlashMaterial() const;
+
+	/** Pure, world-free success/failure FX routing: returns SuccessFX when bPositive, else FailureFX. */
+	static UNiagaraSystem* ChooseCursorFX(bool bPositive, UNiagaraSystem* SuccessFX, UNiagaraSystem* FailureFX);
+
+	/** Pure success-green / failure-red color routing for the flash material. */
+	static FLinearColor ChooseCursorFlashColor(bool bPositive);
+
+	/** Builds the flat, lifted, ortho-readable world transform used for cursor feedback FX. */
+	static FTransform MakeCursorFeedbackSpawnTransform(const FVector& Location);
 };
