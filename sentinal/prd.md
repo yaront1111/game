@@ -174,6 +174,10 @@ Otherwise it should be represented as a batch, capacity, service, or statistic.
 
 The city should be visually attractive and readable from an isometric strategy camera, then reveal traffic, workers, loading operations, damage, and emergency response as the camera approaches street level.
 
+## 5.8 Consequence is felt, not just recorded
+
+The persistent simulation is a means, not the product. A consequence that is only *recorded* in state — accurately and traceably — has not yet done its job; it must become a player-facing *moment* the player would tell a story about. Where a system carries a consequence the player caused or must react to, the design MUST specify how that consequence is *surfaced and felt*, not only how it is computed. Accurate data that never lands emotionally is the failure mode this project most needs to avoid. See ADR-0012; normative obligations live in §9.4, §14.6, §20.6, §23.4, §25.7, §25.8, and §26.5.
+
 ---
 
 # 6. Target audience and experience
@@ -329,6 +333,8 @@ Required controls:
 - Multiple acceleration levels.
 - Auto-pause rules configurable by alert category.
 - Tactical pause during future combat.
+
+Time controls MUST NOT trivialize active threats: pausing or slowing time buys deliberation, not safety. During an active crisis or combat, the escalation clock (§23.4) advances on simulation time, so deliberation costs ground (ADR-0012).
 
 The simulation must remain deterministic for a fixed seed and command sequence regardless of render frame rate.
 
@@ -746,6 +752,10 @@ Important shipments may be:
 
 The result must operate on actual vehicle and cargo state.
 
+## 14.6 Loss is felt
+
+A lost, stolen, seized, or destroyed important shipment MUST surface as a player-facing beat, not a silent status change: a **loss dossier** identifying the named shipment and cargo, the believed responsible party (on known evidence, per §18), and the downstream effect. Where attribution supports it, an interception MUST also register a **two-currency consequence** per §5.8 — a material loss (cargo/funding) and a social one (a standing grievance or reprisal hook against the believed interceptor). This generalizes the POC disruption chain (§35.7) and AC-10 from a scripted scenario to a standing rule (ADR-0012).
+
 ---
 
 # 15. Traffic simulation
@@ -1125,6 +1135,15 @@ Repair vehicles and materials are real logistical entities. Repaired modules res
 
 Debris may block lanes, reduce building access, create salvage, and require cleanup. Physics simulation should settle into an optimized persistent state rather than leave unlimited active rigid bodies.
 
+## 20.6 Collateral is felt
+
+Collateral damage is a primary source of the regret/restraint feeling and MUST be both *anticipable* and *consequential*:
+
+- **Before** a player action with collateral risk, the UI MUST offer a collateral-risk preview naming the at-risk parties (faction-owned or critical-service buildings, civilian exposure) so restraint is a real decision, not a post-hoc surprise.
+- **After** a collateral incident, the consequence MUST surface as a two-currency beat per §5.8 — funding/legal exposure **and** faction standing/mandate — attribution-gated on evidence (§18, §20.3), linked to the persistent visual scar (§20.4).
+
+This promotes §35.7 step 9 and AC-10 to a standing mechanic (ADR-0012).
+
 ---
 
 # 21. Citizens and important people
@@ -1226,6 +1245,10 @@ Combat outcomes must write back to the city simulation:
 
 The Living Cargo POC does not implement tactical combat. It may trigger a scripted interdiction/damage incident through a test command to validate downstream systems.
 
+## 23.4 Tension and escalation
+
+Combat and active crises MUST produce a dread→triumph arc rather than a flat optimization exercise — the failure mode where deliberate, paused play is *less* engaging than naive play. A **pause-safe escalation clock** advances on the fixed-step simulation clock (§9.4, §27.7) while a crisis is active: alien spread, reinforcement timers, hostage/casualty timers, or objective decay MUST keep advancing so that tactical pause and slow speeds buy planning at a cost in ground, never a free freeze. The escalation clock is a derived, deterministic representation of authoritative state — it introduces no new authority (ADR-0012).
+
 ---
 
 # 24. Player organization systems
@@ -1271,6 +1294,7 @@ Only budget, base inventory, procurement, and basic authority are required for t
 - Supply/shortage overlay.
 - Damage/service overlay.
 - Infiltration/suspicion overlay based only on known intelligence.
+- City tension/threat indicator reflecting current alert state (§26.5).
 
 ## 25.3 Inspector requirements
 
@@ -1326,6 +1350,14 @@ Development builds include toggles for:
 - Simulation performance.
 - Determinism hash.
 
+## 25.7 Felt-consequence framing
+
+The causality UI (§25.4) and notifications (§25.5) MUST do more than explain — their lead line for a major change MUST land the stake. For a significant consequence, the top-level presentation MUST name the human and player stake (who or what is harmed, and the player's own causal contribution where applicable) with severity-graded tone, before the inspectable factor breakdown. A relationship or price change the player caused is framed as a consequence, not only a number (per §5.8, ADR-0012). The detailed, traceable factor list (§25.3, §25.4) remains available beneath the framed line.
+
+## 25.8 Objective and mandate compass
+
+The UI MUST provide a persistent, always-available surface answering "what is at stake right now, what is my mandate, and what is a reasonable next action" — sufficient for a new player to understand, track, and influence the current systemic crisis **without developer explanation** (milestone M2 exit criterion). It draws only on known intelligence (§18) and never reveals ground truth. This is the project's primary onboarding surface (ADR-0012).
+
 ---
 
 # 26. Art, presentation, and audio requirements
@@ -1348,7 +1380,7 @@ Development builds include toggles for:
 
 ## 26.3 Lighting
 
-- Dynamic day/night and emergency lighting are desired.
+- Dynamic day/night and emergency lighting MUST respond to the city tension level (§26.5): palette, contrast, and emergency lighting shift toward unease as threat rises, including during apparent calm.
 - Rendering choices must meet performance budgets before final quality settings are locked.
 - Experimental UE features must remain replaceable behind content/technical adapters.
 
@@ -1357,6 +1389,7 @@ Development builds include toggles for:
 Audio should communicate function and crisis:
 
 - Layered city ambience by district and time.
+- Ambient bed and musical tension MUST shift with the city tension level (§26.5) so dread is audible under the bright surface, especially during apparent calm.
 - Traffic and industrial activity.
 - Sirens and emergency response.
 - Faction media/announcements.
@@ -1364,6 +1397,10 @@ Audio should communicate function and crisis:
 - UI alert hierarchy.
 
 The prototype requires only functional placeholder audio cues.
+
+## 26.5 Threat-driven tension presentation
+
+The city's bright, optimistic retro-future look (§7.2) is a deliberate aesthetic — and a risk: a cheerful, well-lit surface can drain tension (the single most-cited failure of the reference work). To carry dread *under* that surface, a normative city-wide **tension level** — a derived value from threat, known infiltration, suspicion, and active incidents (known-intelligence only, §18) — MUST drive presentation: lighting and palette (§26.3), ambient and musical audio (§26.4), and a City View indicator (§25.2). Tension MUST register during apparent calm, not only during open crisis, so the city *feels* watched before it is visibly attacked. The tension level is a deterministic representation of authoritative state and confers no authority (ADR-0012).
 
 
 ---

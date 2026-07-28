@@ -107,10 +107,11 @@ Concretely, Phase 1 introduces the *minimum* authority-safe scaffolding:
   PlayerController, and HUD widgets. They *read* records and (later) *submit commands*; they
   never mutate registry state directly.
 
-Module-wise, Phase 1 stays small: add `SentinalCore`; keep the existing `sentinal` module as
-the presentation/game layer (camera, controller, HUD, city Actors). Folder boundaries are
-kept so `SentinalSimulation`/`SentinalWorld`/`SentinalUI` can be extracted later without
-churn (PRD §27.2 allows a combined bootstrap as long as boundaries are preserved).
+Module-wise: there are **two** modules today — `SentinalCore` (Core + CoreUObject) and the existing
+`sentinal` presentation/game layer (camera, controller, HUD, city Actors). Within `sentinal`, the
+`Simulation`/`World`/`UI`/`Selection` folder boundaries are an **unenforced convention** (one flat
+include path) verified by the H-5.5 include-direction audit, not a build-graph guarantee — so
+`SentinalSimulation`/`SentinalWorld`/`SentinalUI` can still be extracted later without churn (PRD §27.2).
 
 ```
 Representation (Actors/HUD/Input)  --reads-->  Records (SentinalCore ids + thin registry)

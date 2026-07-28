@@ -34,7 +34,8 @@ D:/projexts/sentinal/            <- workspace root (this file, .moe/)
     Config/                      <- DefaultEngine/Input/Game .ini
     Content/                     <- assets (TopDown + Strategy + TwinStick template + greybox kit)
     Source/                      <- C++
-      sentinal/                  <- the single runtime module today (base + Variant_Strategy + Variant_TwinStick)
+      SentinalCore/              <- 2nd module today: IDs / types / serialization (Core + CoreUObject only)
+      sentinal/                  <- the main runtime module (base + Variant_Strategy + Variant_TwinStick)
       sentinal.Target.cs, sentinalEditor.Target.cs
     Docs/                        <- design/architecture docs + ADRs (authored by us)
       README.md                  <- docs index — start here
@@ -134,8 +135,11 @@ Editor target name is **`sentinalEditor`**; game target is **`sentinal`**. Build
 - **Modules — target layout (PRD §27.2), grown into incrementally:**
   `SentinalCore` → `SentinalSimulation` → (`SentinalWorld`, `SentinalUI`) → `Sentinal`;
   `SentinalEditor` / `SentinalTests` may depend on runtime modules, never the reverse. Today
-  everything is the single `sentinal` module; Phase 1 introduces `SentinalCore` (IDs/types)
-  and a thin registry. Preserve the boundaries in folders even before extracting modules.
+  there are **two** modules — `SentinalCore` (Core + CoreUObject; IDs/types/serialization) and
+  `sentinal`. Within `sentinal`, the `Simulation`/`World`/`UI`/`Selection` folders share one
+  module's flat `PublicIncludePaths`, so the layer boundaries are an **unenforced convention** —
+  verified by the H-5.5 include-direction audit, not a build-graph guarantee. (Simulation is clean;
+  the only upward edges are inheritance from the Strategy template — see architecture-overview.md.)
 
 ## Hard rules for agents (PRD §32.5, §42)
 

@@ -47,6 +47,9 @@ road nodes/edges & routes, incidents, evidence, people, relationships, scheduled
 - Integer **fixed-step clock** (base quantum ~100 ms sim time; signed 64-bit tick count), not
   render `DeltaSeconds`. Pause stops command execution & scheduling; speed levels advance a
   deterministic number of fixed ticks. (PRD §27.7.)
+- Non-Shipping developer controls `Snt.Sim.Pause`, `Snt.Sim.Resume`, `Snt.Sim.Speed`,
+  `Snt.Sim.Step`, and `Snt.Sim.Time` all route through `USntSimulationSubsystem`; no parallel
+  clock-control path exists.
 - Stable per-step processing order (commands → scheduled tasks → movement → handling →
   production → incidents → faction reactions → publish events → hash). Order changes need an
   ADR + determinism tests. (PRD §27.8.)
@@ -85,9 +88,46 @@ SentinalWorld   SentinalUI    representation/traffic visuals · view-models, wid
 SentinalEditor / SentinalTests may depend on runtime modules — never the reverse.
 ```
 
+> `SentinalCore`'s "serialization" responsibility above follows one versioned contract — see
+> ADR-0003 "Serialization-contract pattern" (first implemented by `FSntEntityIdAllocator`, H-5.3).
+
 A combined bootstrap is allowed as long as these boundaries are preserved in folders so
-extraction stays cheap (PRD §27.2). **Today:** one `sentinal` module. **Phase 1:** add
-`SentinalCore`; keep presentation in `sentinal`.
+extraction stays cheap (PRD §27.2). **Today there are two modules:** `SentinalCore`
+(Core + CoreUObject) and `sentinal`. Within `sentinal`, `Simulation`/`World`/`UI`/`Selection` are
+folders on one module's flat include path, so the layer boundaries are an **unenforced convention**
+verified by the H-5.5 include-direction audit (below), not a build-graph guarantee.
+
+### Include-direction audit (H-5.5)
+
+Because the boundaries are an unenforced convention, they are checked by a reproducible
+include-direction grep, not the build graph. Layer order (low→high): `SentinalCore` < `Simulation`
+< `World` < `UI` < `Variant_Strategy`/app; `Selection` is a shared lower sibling consumed sideways
+by `World`+`UI`. A lower layer must never include a higher one. Re-run from
+`sentinal/Source/sentinal` — **include the top-level `Tests/` folder** (easy to miss):
+
+```text
+# 1) full include inventory across every layer (classify each include by direction)
+grep -rnE '^\s*#include' Simulation World UI Selection Tests Variant_Strategy --include=*.h --include=*.cpp
+# 2) upward-stray filter: lower layers pulling the Strategy template's base headers
+grep -rnE '#include "(StrategyUnit|StrategyPawn|StrategyHUD|StrategyPlayerController|StrategyGameMode)\.h"' \
+     Simulation World UI Selection Tests --include=*.h --include=*.cpp
+```
+
+(ripgrep equivalent, used for the H-5.5 run: `rg -n '<pattern>' Simulation World UI Selection Tests -g '*.h' -g '*.cpp'`.)
+
+**Verified result (2026-06-23).** `Simulation/` is clean (own headers + `SentinalCore` + Engine only),
+so *Simulation does not include World/UI*. The codebase is **not** free of upward includes, however —
+the only upward edges are inheritance from the Strategy template variant (the Phase-1 shell deliberately
+extends it; see the reuse map in `CLAUDE.md`). These are the concrete structural blockers a future
+`SentinalWorld`/`SentinalUI` extraction must resolve — **not** severable stray includes — so they are
+recorded exceptions (gated on H-5.4 template removal), not fixed here:
+
+- `World/SntVehicle.h` → `StrategyUnit.h` (`ASntVehicle : AStrategyUnit`)
+- `UI/SntCityHUD.h` → `StrategyHUD.h` (`ASntCityHUD : AStrategyHUD`); `UI/SntCityHUD.cpp` →
+  `StrategyPlayerController.h` (load-bearing cast — adds no new boundary beyond the HUD inheritance)
+- test-tier (allowed; the test tier sits above all runtime layers): `Tests/SntCitySlicePlayableProbe.h`
+  → `StrategyPlayerController.h` (`ASntCitySlicePlayableProbe : AStrategyPlayerController`);
+  `Tests/SntCitySlicePlayableTest.cpp` and `Selection/Tests/SntSelectionTest.cpp` → `StrategyPlayerController.h`
 
 ## UE 5.8 features — use behind adapters, never as authority
 

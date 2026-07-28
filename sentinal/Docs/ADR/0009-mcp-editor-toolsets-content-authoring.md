@@ -95,17 +95,31 @@ All object/class references use `{"refPath":"<path>"}` (class = `/Script/Module.
 `CaptureViewport`. `CaptureViewport` returns the PNG as base64 inside the result text; **decode
 it to disk**, never into agent/LLM context.
 
-### SentinalCityToolset status (honest)
+### SentinalCityToolset status (honest; updated 2026-07-10)
 
-`SentinalCityToolset` (`sentinal/Plugins/SentinalCityToolset/`) is an **editor-only v0.1
-scaffold**: its `register()` is intentionally a **no-op that only logs**, so the toolset does
-**not** register with the Toolset Registry and is absent from `list_toolsets`. Its five intended
-ops — `apply_city_look_preset`, `set_diorama_camera`, `place_district_block`,
-`fix_city_gamemode`, `screenshot` — are **not implemented** ("pending live-API wiring") and are
-**PROVE-ON-FIRST-USE in R3**; do not depend on them. What is usable today are the plugin's
-art-direction **constants** (`GOLDEN_HOUR`, `DIORAMA_CAMERA`, `DISTRICT_COLORS`) and
-`Docs/city-look-recipe.md` as data. The **authoritative authoring path is the first-party
-toolsets above**; R3 lighting also has the built-in `default_outdoor_lighting.py` skill.
+`SentinalCityToolset` (`sentinal/Plugins/SentinalCityToolset/`) now registers exactly one
+editor-only toolset: `sentinal_city_toolset.SntDebugSelectionToolset`. Its four fixed calls are
+`select_first_building`, `select_first_vehicle`, `select_by_id`, and `clear_selection`. Each
+requires an active PIE game world and player controller zero, then calls only its corresponding
+fixed reflected `ASntCityPlayerController` Exec. The C++ declarations/definitions are guarded by
+`WITH_EDITOR && !UE_BUILD_SHIPPING`; no arbitrary console/function executor or shipping
+dependency was introduced.
+
+The Exec resolver reads public representation binding ids and const `FindBuilding`/`FindVehicle`
+queries, chooses deterministic id/path order, and feeds the existing click-selection path. Parse,
+lookup, missing-world, and missing-controller failures do not mutate simulation state; failed C++
+resolution also preserves the current local presentation selection. This narrow bridge exists only
+to make real PIE ring/label/inspector evidence autonomously capturable. On a successful debug
+selection, it recenters the presentation-only camera on the actor bounds and requests the camera's
+configured closest zoom; this framing does not touch a simulation record or alter normal selection.
+
+The five intended art-authoring operations - `apply_city_look_preset`, `set_diorama_camera`,
+`place_district_block`, `fix_city_gamemode`, and `screenshot` - remain **not implemented** and must
+not be treated as callable. The usable authoring path remains the first-party primitive toolsets
+above plus the plugin's art-direction constants (`GOLDEN_HOUR`, `DIORAMA_CAMERA`,
+`DISTRICT_COLORS`) and `Docs/city-look-recipe.md`. `tools/snt.py` decodes editor-image results
+directly to validated PNG files; `tools/capture_selection_visuals.py` serializes PIE ownership,
+fixed selection calls, capture, and cleanup without exposing image base64 to model context.
 
 ## Consequences
 
@@ -118,9 +132,9 @@ toolsets above**; R3 lighting also has the built-in `default_outdoor_lighting.py
   any of these plugin modules.
 - Obligations: keep MCP loopback-bound and serial; never make an MCP-authored Actor authoritative;
   commit and review MCP-authored content; regenerate project files and build the editor with the
-  editor **closed** after `.uproject`/module changes; wire `SentinalCityToolset.register()` to the
-  live UE 5.8 Toolset Registry API (or keep using the first-party path) before any of its ops are
-  relied upon.
+  editor **closed** after `.uproject`/module changes; keep the custom bridge fixed-name and
+  EditorOnly; verify any planned art-authoring operation through `describe_toolset` before relying
+  on it.
 
 ## Alternatives considered
 

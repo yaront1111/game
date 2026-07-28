@@ -26,6 +26,30 @@ and runtime entities (mutable campaign state) must never be conflated.
   (temp file → replace), corruption detection, explicit migrations, **no raw Actor pointers or
   transient paths as identifiers**, and a save/load round-trip that preserves an invariant hash.
 
+## Serialization-contract pattern
+
+The save format above is built from one uniform serialization contract that every persisted value
+type follows. **H-5.3 implements this contract for `FSntEntityIdAllocator` — the pattern only, not
+the save/slot system** (no `USaveGame`, no slots, no subsystem wiring yet).
+
+- **Shape.** Each persisted value type implements `void Serialize(FArchive&)` plus a delegating
+  `friend FArchive& operator<<(FArchive& Ar, T& V) { V.Serialize(Ar); return Ar; }`, so one code
+  path both saves and loads (`FArchive::IsLoading()` picks the direction) and the type streams
+  through any archive (`FMemoryWriter`/`FMemoryReader`, a file archive, a compressed proxy). Integer
+  byte order is normalised by `FArchive` — never hand-pack bytes.
+- **Leaf vs. aggregate.** A **leaf** value type (`FSntEntityId`) serialises its raw payload directly
+  (`Ar << Value`); its layout is fixed by the id contract and carries no independent version. A
+  **stateful/aggregate** serialiser (`FSntEntityIdAllocator`, and every future per-registry/snapshot
+  serialiser) leads with a 1-byte version tag, then the payload:
+  `uint8 Version = TArchiveVersion; Ar << Version; Ar << Payload;`. The leading tag makes format
+  evolution detectable: only `v1` exists today so the loader reads-and-advances the tag; once a `v2`
+  layout lands the loader branches on the tag, and an unknown/newer tag is its signal to migrate or
+  reject the save rather than silently misread trailing bytes.
+- **Phase-2 template.** Each registry/record gains a `SerializeSnapshot(FArchive&)` following the
+  aggregate rule (version tag + payload), and the save header composes those snapshots. The central
+  allocator Phase-2 persists is the **subsystem's** `IdAllocator` (the canonical counter shared into
+  both registries), not the registries' unused fallback instances.
+
 ## Consequences
 
 - References survive streaming and tier changes; provenance and causality are expressible.

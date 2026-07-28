@@ -100,3 +100,20 @@ content DoD = MCP open-asset + confirm components/parent/assignments + screensho
 Everything here hardens or beautifies the **existing** shell; nothing introduces a Phase-2
 simulation system. This is **Track B** — run it in parallel with the Track-A sim spine
 ([`roadmap-to-playable-game.md`](roadmap-to-playable-game.md)); the two merge at the First Playable Loop.
+
+## Execution sequencing on the board (read this before claiming Phase-1.5 tasks)
+
+- **The board sequences by PRIORITY, then `order`.** The per-task `order` number was assigned in
+  *document layout* order, so it is only a label — do NOT read "H-1.1 = order 2" as "do the
+  play-camera pass first." The rewrite-proofing seams (**H-0.1, H-5.1, H-5.2, H-5.3, H-5.5**) are
+  CRITICAL/HIGH and are therefore picked up first regardless of their (higher) order numbers. There
+  is no Moe API to renumber `order`/`priority` after creation, so treat priority as the real signal.
+- **Single-tenant editor constraint — run editor-bound tasks in small waves (1–2 active).** ~17 of
+  these tasks are editor/MCP-bound (every screenshot/content/PIE task: H-1.1–1.5, H-3.1–3.5,
+  H-4.1–4.3, H-5.4, H-6.4). The dev editor is single-tenant; claiming many editor-bound tasks at
+  once thrashes it — workers queue for the editor and hit the liveness-timeout (~30 min) before their
+  turn (see the `editor-serialization-vs-watchdog` gotcha). The **headless** tasks parallelize freely
+  and need no editor: the seams (H-5.1/5.2/5.3/5.5), the camera-math helpers (H-2.1/2.2a/2.2b/2.3/2.4
+  — logic + headless test, manual feel-check is a non-blocking note), and the test tasks
+  (H-6.1/6.2/6.3). **Governor throttles the editor-bound queue;** architects/workers should prefer a
+  headless task when the editor is held.
