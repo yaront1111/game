@@ -13,13 +13,15 @@ MATNAME = "M_Snt_Facade"
 MATREF = f"{FOLDER}/{MATNAME}.{MATNAME}"
 MO = {"refPath": MATREF}
 
+# de-toy: LitFraction cut to 0.10 across all districts so only a FEW windows read lit (was 0.22-0.60,
+# which combined with GlowIntensity 7 blew the towers to glowing-white toy blocks).
 DISTRICTS = {
-    "Downtown":    ((0.20, 0.24, 0.32), (1.00, 0.85, 0.55), 0.60),
-    "Commercial":  ((0.22, 0.30, 0.42), (0.70, 0.85, 1.00), 0.50),
-    "Civic":       ((0.52, 0.52, 0.50), (1.00, 0.90, 0.70), 0.40),
-    "Residential": ((0.40, 0.26, 0.20), (1.00, 0.80, 0.50), 0.45),
-    "Industrial":  ((0.22, 0.20, 0.18), (1.00, 0.60, 0.30), 0.30),
-    "Slum":        ((0.18, 0.16, 0.15), (0.90, 0.50, 0.25), 0.22),
+    "Downtown":    ((0.20, 0.24, 0.32), (1.00, 0.85, 0.55), 0.10),
+    "Commercial":  ((0.22, 0.30, 0.42), (0.70, 0.85, 1.00), 0.10),
+    "Civic":       ((0.52, 0.52, 0.50), (1.00, 0.90, 0.70), 0.10),
+    "Residential": ((0.40, 0.26, 0.20), (1.00, 0.80, 0.50), 0.10),
+    "Industrial":  ((0.22, 0.20, 0.18), (1.00, 0.60, 0.30), 0.10),
+    "Slum":        ((0.18, 0.16, 0.15), (0.90, 0.50, 0.25), 0.10),
 }
 
 def R(x):
@@ -78,8 +80,8 @@ winMask = add("Multiply", -260, 1050); wire(bH, "", winMask, "A"); wire(bV, "", 
 
 facadeCol = add("VectorParameter", -940, 380, {"ParameterName": "FacadeColor", "Group": "District", "DefaultValue": {"r": 0.30, "g": 0.34, "b": 0.40, "a": 1.0}})
 glowCol = add("VectorParameter", -940, 1650, {"ParameterName": "GlowColor", "Group": "District", "DefaultValue": {"r": 1.0, "g": 0.85, "b": 0.55, "a": 1.0}})
-mullion = add("ScalarParameter", -260, 560, {"ParameterName": "MullionDarken", "Group": "Facade", "DefaultValue": 0.10})
-glowInt = add("ScalarParameter", -260, 1780, {"ParameterName": "GlowIntensity", "Group": "Lights", "DefaultValue": 7.0})
+mullion = add("ScalarParameter", -260, 560, {"ParameterName": "MullionDarken", "Group": "Facade", "DefaultValue": 0.45})  # de-toy: darker mullions = real glass, not a stark grid
+glowInt = add("ScalarParameter", -260, 1780, {"ParameterName": "GlowIntensity", "Group": "Lights", "DefaultValue": 1.1})  # de-toy: was 7.0 -> blew windows to glowing white
 litFrac = add("ScalarParameter", -260, 1880, {"ParameterName": "LitFraction", "Group": "Lights", "DefaultValue": 0.45})
 rough = add("ScalarParameter", -260, 300, {"ParameterName": "Roughness", "Group": "Surface", "DefaultValue": 0.45})
 metal = add("ScalarParameter", -260, 200, {"ParameterName": "Metallic", "Group": "Surface", "DefaultValue": 0.0})
