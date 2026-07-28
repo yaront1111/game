@@ -13,7 +13,7 @@
 
 namespace
 {
-constexpr const TCHAR* CityPlayerControllerClassPath =
+constexpr const TCHAR* CursorFeedbackControllerClassPath =
 	TEXT("/Game/Variant_Strategy/Blueprints/BP_SntCityPlayerController.BP_SntCityPlayerController_C");
 
 const UObject* GetObjectPropertyValue(const UClass* Class, const UObject* Object, const TCHAR* PropertyName)
@@ -119,7 +119,7 @@ void TestDeployedAssetField(
 
 void TestDeployedControllerDefaults(FAutomationTestBase& Test)
 {
-	UClass* ControllerClass = LoadObject<UClass>(nullptr, CityPlayerControllerClassPath);
+	UClass* ControllerClass = LoadObject<UClass>(nullptr, CursorFeedbackControllerClassPath);
 	Test.TestNotNull(TEXT("Deployed BP_SntCityPlayerController class resolves"), ControllerClass);
 	if (ControllerClass == nullptr)
 	{

@@ -19,7 +19,7 @@ namespace
 constexpr int32 PanelMaterialSlot = 0;
 
 // Canonical ST_CityHUD string-table id (full object path; mirrors SntCityHUDWidget.cpp).
-const FName GCityHudStringTableId(TEXT("/Game/Sentinal/UI/ST_CityHUD.ST_CityHUD"));
+const FName GDistrictSignStringTableId(TEXT("/Game/Sentinal/UI/ST_CityHUD.ST_CityHUD"));
 
 const TCHAR* DistrictEnumName(const ESntDistrict District)
 {
@@ -52,24 +52,24 @@ FText DistrictFallbackText(const ESntDistrict District)
 
 // Resolve a key from ST_CityHUD, LoadObject-ing the table on first miss (mirrors the
 // proven SntCityHUDWidget resolver); falls back to the localizable literal.
-FText ResolveTableText(const FName Key, const FText& Fallback)
+FText ResolveDistrictSignTableText(const FName Key, const FText& Fallback)
 {
 	if (Key.IsNone())
 	{
 		return Fallback;
 	}
 
-	FStringTableConstPtr Table = FStringTableRegistry::Get().FindStringTable(GCityHudStringTableId);
+	FStringTableConstPtr Table = FStringTableRegistry::Get().FindStringTable(GDistrictSignStringTableId);
 	if (!Table.IsValid())
 	{
-		LoadObject<UStringTable>(nullptr, *GCityHudStringTableId.ToString());
-		Table = FStringTableRegistry::Get().FindStringTable(GCityHudStringTableId);
+		LoadObject<UStringTable>(nullptr, *GDistrictSignStringTableId.ToString());
+		Table = FStringTableRegistry::Get().FindStringTable(GDistrictSignStringTableId);
 	}
 
 	FString SourceString;
 	if (Table.IsValid() && Table->GetSourceString(Key.ToString(), SourceString))
 	{
-		return FText::FromStringTable(GCityHudStringTableId, Key.ToString());
+		return FText::FromStringTable(GDistrictSignStringTableId, Key.ToString());
 	}
 	return Fallback;
 }
@@ -82,7 +82,7 @@ FName ASntDistrictSign::DistrictNameKey(const ESntDistrict InDistrict)
 
 FText ASntDistrictSign::ResolveDistrictName(const ESntDistrict InDistrict)
 {
-	return ResolveTableText(DistrictNameKey(InDistrict), DistrictFallbackText(InDistrict));
+	return ResolveDistrictSignTableText(DistrictNameKey(InDistrict), DistrictFallbackText(InDistrict));
 }
 
 FLinearColor ASntDistrictSign::DistrictAccent(const ESntDistrict InDistrict)
