@@ -69,6 +69,18 @@ bool FSntVehicleRegistry::UnregisterVehicle(FSntEntityId Id)
 	return true;
 }
 
+bool FSntVehicleRegistry::SetVehicleStatus(FSntEntityId Id, ESntVehicleStatus NewStatus)
+{
+	const int32* Index = IndexById.Find(Id);
+	if (Index == nullptr || !Records.IsValidIndex(*Index))
+	{
+		return false;
+	}
+
+	Records[*Index].Status = NewStatus;
+	return true;
+}
+
 int32 FSntVehicleRegistry::Num() const
 {
 	return Records.Num();

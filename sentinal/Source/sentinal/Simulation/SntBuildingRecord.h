@@ -24,4 +24,5 @@ struct SENTINAL_API FSntBuildingRecord
 	FTransform Transform = FTransform::Identity;
 	FName StableWorldEntityKey = NAME_None;
 	ESntBuildingStatus Status = ESntBuildingStatus::Unknown;
+	ESntDistrict District = ESntDistrict::Downtown;
 };

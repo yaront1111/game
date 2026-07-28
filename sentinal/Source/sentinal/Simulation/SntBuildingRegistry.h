@@ -19,6 +19,10 @@ public:
 	FSntEntityId ResolveOrRegisterByStableKey(const FName& Key, const FSntBuildingRecord& Defaults);
 	const FSntBuildingRecord* FindBuilding(FSntEntityId Id) const;
 	bool UnregisterBuilding(FSntEntityId Id);
+
+	/** Set an existing record's status in place; returns false (no insert) on unknown id. */
+	bool SetBuildingStatus(FSntEntityId Id, ESntBuildingStatus NewStatus);
+
 	int32 Num() const;
 
 	/** Redirect id allocation to a shared central allocator so building + vehicle ids never collide. */

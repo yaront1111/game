@@ -71,6 +71,18 @@ bool FSntBuildingRegistry::UnregisterBuilding(FSntEntityId Id)
 	return true;
 }
 
+bool FSntBuildingRegistry::SetBuildingStatus(FSntEntityId Id, ESntBuildingStatus NewStatus)
+{
+	const int32* Index = IndexById.Find(Id);
+	if (Index == nullptr || !Records.IsValidIndex(*Index))
+	{
+		return false;
+	}
+
+	Records[*Index].Status = NewStatus;
+	return true;
+}
+
 int32 FSntBuildingRegistry::Num() const
 {
 	return Records.Num();
