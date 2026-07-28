@@ -9,14 +9,17 @@
 
 class UMaterialInterface;
 class UStaticMeshComponent;
+class USntSelectionFeedbackComponent;
 
 /**
  * Base presentation actor for selectable city-shell objects.
  *
  * This actor owns only visual feedback state. It deliberately has no entity id,
- * registry pointer, inventory, or persistent gameplay state. Feedback materials
- * are Blueprint-assigned presentation assets; this C++ base only swaps local
- * mesh material state in response to ISntSelectable callbacks.
+ * registry pointer, inventory, or persistent gameplay state. Selection/hover
+ * feedback is delegated to a non-destructive USntSelectionFeedbackComponent (a
+ * separate glow-ring channel) so it never overwrites the owner mesh's materials
+ * and cannot be cleared by RebuildVisual. The optional feedback-material fields
+ * are forwarded to that component as overrides.
  */
 UCLASS(Abstract, Blueprintable)
 class SENTINAL_API ASntSelectableActor : public AActor, public ISntSelectable
@@ -40,6 +43,12 @@ public:
 	bool IsSntHovered() const { return bSntHovered; }
 
 protected:
+	virtual void BeginPlay() override;
+
+	/** Non-destructive selection/hover indicator shared by buildings and vehicles. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<USntSelectionFeedbackComponent> FeedbackComponent;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UStaticMeshComponent> MeshComponent;
 
@@ -66,13 +75,4 @@ protected:
 
 	UFUNCTION(BlueprintImplementableEvent, Category = "Selection", meta = (DisplayName = "On Snt Unhovered"))
 	void BP_OnSntUnhovered();
-
-private:
-	void CacheDefaultMaterial();
-	void RefreshFeedbackMaterial();
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> CachedDefaultMaterial;
-
-	bool bHasCachedDefaultMaterial = false;
 };
