@@ -16,6 +16,33 @@ namespace
 	constexpr float GSpawnRetryIntervalSeconds = 1.0f;
 }
 
+ESntVehicleSpawnGate ASntVehicleSpawner::EvaluateSpawnGate(
+	const bool bNavPointReady, const int32 AttemptsSoFar, const int32 MaxAttempts)
+{
+	if (bNavPointReady)
+	{
+		return ESntVehicleSpawnGate::Spawn;
+	}
+	return (AttemptsSoFar < MaxAttempts) ? ESntVehicleSpawnGate::Retry : ESntVehicleSpawnGate::GiveUp;
+}
+
+bool ASntVehicleSpawner::StepStallAccumulator(
+	const bool bMadeProgress, const float IntervalSeconds, const float StallRecoverSeconds, float& InOutStationarySeconds)
+{
+	if (bMadeProgress)
+	{
+		InOutStationarySeconds = 0.0f;
+		return false;
+	}
+	InOutStationarySeconds += IntervalSeconds;
+	if (InOutStationarySeconds >= StallRecoverSeconds)
+	{
+		InOutStationarySeconds = 0.0f;
+		return true;
+	}
+	return false;
+}
+
 ASntVehicleSpawner::ASntVehicleSpawner()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -52,9 +79,15 @@ void ASntVehicleSpawner::SpawnVehicles()
 	// building, retry a few times rather than spawning off-NavMesh (which falls through).
 	UNavigationSystemV1* NavSys = UNavigationSystemV1::GetCurrent(World);
 	FNavLocation Probe;
-	if (NavSys == nullptr || !NavSys->GetRandomReachablePointInRadius(GetActorLocation(), RoamRadius, Probe))
+	const bool bNavPointReady =
+		(NavSys != nullptr && NavSys->GetRandomReachablePointInRadius(GetActorLocation(), RoamRadius, Probe));
+	const ESntVehicleSpawnGate Gate = EvaluateSpawnGate(bNavPointReady, SpawnAttempts, GMaxSpawnAttempts);
+	if (Gate != ESntVehicleSpawnGate::Spawn)
 	{
-		if (++SpawnAttempts <= GMaxSpawnAttempts)
+		// Count this not-ready pass (matches the original ++SpawnAttempts on every retry/give-up),
+		// then retry until the NavMesh builds or give up once attempts are exhausted.
+		++SpawnAttempts;
+		if (Gate == ESntVehicleSpawnGate::Retry)
 		{
 			GetWorldTimerManager().SetTimer(
 				SpawnRetryTimerHandle, this, &ASntVehicleSpawner::SpawnVehicles, GSpawnRetryIntervalSeconds, false);
@@ -172,20 +205,12 @@ void ASntVehicleSpawner::SweepStalledVehicles()
 		const FVector CurrentLocation = Vehicle->GetActorLocation();
 		const bool bMadeProgress = FVector::DistSquared(CurrentLocation, Entry.LastLocation) >= MoveThresholdSq;
 
-		if (bMadeProgress)
+		// The pure accumulator decides re-issue: progress resets the timer; sustained no-progress past
+		// StallRecoverSeconds returns true and resets. Stalled => an empty move query, a goal off the
+		// NavMesh, or a physical block: force a fresh goal so the vehicle resumes instead of dead-ending.
+		if (StepStallAccumulator(bMadeProgress, Interval, StallRecoverSeconds, Entry.StationarySeconds))
 		{
-			Entry.StationarySeconds = 0.0f;
-		}
-		else
-		{
-			Entry.StationarySeconds += Interval;
-			if (Entry.StationarySeconds >= StallRecoverSeconds)
-			{
-				// Stalled: an empty move query, a goal off the NavMesh, or a physical block.
-				// Force a fresh goal so the vehicle resumes roaming instead of dead-ending.
-				Entry.StationarySeconds = 0.0f;
-				IssueRoamGoal(Vehicle);
-			}
+			IssueRoamGoal(Vehicle);
 		}
 
 		Entry.LastLocation = CurrentLocation;

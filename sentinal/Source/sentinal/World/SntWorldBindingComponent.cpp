@@ -36,9 +36,14 @@ FName USntWorldBindingComponent::GetStableWorldEntityKey() const
 	return StableWorldEntityKey;
 }
 
-void USntWorldBindingComponent::SetEntityKind(ESntWorldEntityKind InEntityKind)
+void USntWorldBindingComponent::SetEntityKind(ESntEntityKind InEntityKind)
 {
 	EntityKind = InEntityKind;
+}
+
+void USntWorldBindingComponent::SetBuildingDistrict(ESntDistrict InDistrict)
+{
+	BuildingDistrict = InDistrict;
 }
 
 FSntEntityId USntWorldBindingComponent::GetRuntimeId() const
@@ -75,12 +80,14 @@ const FSntVehicleRecord* USntWorldBindingComponent::GetBoundVehicleRecord() cons
 FSntEntityId USntWorldBindingComponent::ResolveOrRegisterBuilding(
 	USntSimulationSubsystem& SimulationSubsystem,
 	FName StableWorldEntityKey,
-	const FTransform& OwnerTransform)
+	const FTransform& OwnerTransform,
+	ESntDistrict District)
 {
 	FSntBuildingRecord Defaults;
 	Defaults.StableWorldEntityKey = StableWorldEntityKey;
 	Defaults.Transform = OwnerTransform;
 	Defaults.Status = ESntBuildingStatus::Active;
+	Defaults.District = District;
 	return SimulationSubsystem.ResolveOrRegisterByStableKey(StableWorldEntityKey, Defaults);
 }
 
@@ -112,7 +119,7 @@ void USntWorldBindingComponent::BindToSimulation()
 		return;
 	}
 
-	if (EntityKind == ESntWorldEntityKind::Vehicle)
+	if (EntityKind == ESntEntityKind::Vehicle)
 	{
 		// Vehicles are mobile; the record transform is the spawn/binding reference, not a live
 		// position to snap the Actor back to, so it is registered but not re-applied.
@@ -120,7 +127,11 @@ void USntWorldBindingComponent::BindToSimulation()
 		return;
 	}
 
-	RuntimeId = ResolveOrRegisterBuilding(*SimulationSubsystem, StableWorldEntityKey, Owner->GetActorTransform());
+	RuntimeId = ResolveOrRegisterBuilding(
+		*SimulationSubsystem,
+		StableWorldEntityKey,
+		Owner->GetActorTransform(),
+		BuildingDistrict);
 	if (const FSntBuildingRecord* Record = SimulationSubsystem->FindBuilding(RuntimeId))
 	{
 		Owner->SetActorTransform(Record->Transform);

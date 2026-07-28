@@ -7,12 +7,14 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "SntBuilding.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/SntWorldBindingComponent.h"
 
 namespace
 {
-constexpr float SntUnit = 100.0f; // 1 unit = 100 cm
+constexpr float SntModularUnit = 100.0f; // 1 unit = 100 cm
 constexpr float BAY = 600.0f;     // 4 horizontal modules
 constexpr float FH0 = 394.0f;     // ground storefront floor height
 constexpr float UH = 290.0f;      // window floor height (Store_Upper_Wndws)
@@ -77,11 +79,19 @@ ASntModularBuilding::ASntModularBuilding()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BrickBeige(TEXT("/Game/Sentinal/CityKit/Materials/MI_Snt_KitBrick_Beige.MI_Snt_KitBrick_Beige"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BrickGrey(TEXT("/Game/Sentinal/CityKit/Materials/MI_Snt_KitBrick_Grey.MI_Snt_KitBrick_Grey"));
 	BrickMaterials = {BrickRed.Object, BrickBeige.Object, BrickGrey.Object};
+
+	// Flat base for the district roof-cornice accent (M_FlatCol exposes a "Base Color" param).
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FlatColFinder(TEXT("/Game/LevelPrototyping/Materials/M_FlatCol.M_FlatCol"));
+	CorniceAccentBase = FlatColFinder.Object;
 }
 
 void ASntModularBuilding::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	if (USntWorldBindingComponent* Binding = GetWorldBindingComponent())
+	{
+		Binding->SetBuildingDistrict(District);
+	}
 	RebuildVisual();
 }
 
@@ -130,7 +140,7 @@ void ASntModularBuilding::RebuildVisual()
 		UMaterialInterface* Brick = BrickMaterials[FMath::Abs(ShapeSeed) % BrickMaterials.Num()];
 		if (Brick != nullptr) { MeshComponent->SetMaterial(0, Brick); }
 	}
-	MeshComponent->SetRelativeScale3D(FVector(D / SntUnit, W / SntUnit, H / SntUnit));
+	MeshComponent->SetRelativeScale3D(FVector(D / SntModularUnit, W / SntModularUnit, H / SntModularUnit));
 	MeshComponent->SetRelativeLocation(FVector(-D / 2.0f, -W / 2.0f, 0.0f));
 
 	for (UHierarchicalInstancedStaticMeshComponent* HISM : {ToRawPtr(StoreHISM), ToRawPtr(UpperHISM),
@@ -187,6 +197,19 @@ void ASntModularBuilding::RebuildVisual()
 				AddPiece(UpperHISM, SideYaw, dc, SideY, FH0 + f * UH);
 			}
 			AddPiece(CorniceHISM, SideYaw, dc, SideY, RoofZ);
+		}
+	}
+
+	// District identity: tint the always-visible roof cornice with the SHARED per-district accent
+	// (the same C++ table ASntBuilding's Cap uses) so EVERY district — including the ~all-modular
+	// Slum — reads apart at the play pitch, not just the minority greybox towers. A flat M_FlatCol
+	// MID overrides the kit trim's "Base Color". Presentation only; the cornice HISM is NoCollision
+	// so the navmesh is untouched; set in RebuildVisual so it survives a build_city.py regen.
+	if (CorniceHISM != nullptr && CorniceAccentBase != nullptr)
+	{
+		if (UMaterialInstanceDynamic* CorniceMID = CorniceHISM->CreateDynamicMaterialInstance(0, CorniceAccentBase))
+		{
+			CorniceMID->SetVectorParameterValue(TEXT("Base Color"), ASntBuilding::DistrictAccent(District));
 		}
 	}
 }

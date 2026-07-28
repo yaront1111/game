@@ -9,6 +9,14 @@
 class ASntVehicle;
 class AStrategyUnit;
 
+/** Outcome of the NavMesh-readiness spawn gate (the deferred-spawn-until-navmesh-ready decision). */
+enum class ESntVehicleSpawnGate : uint8
+{
+	Spawn,
+	Retry,
+	GiveUp
+};
+
 /** One ambient vehicle plus the progress data the stall watchdog samples. */
 USTRUCT()
 struct FSntAmbientVehicle
@@ -51,6 +59,14 @@ public:
 
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** Pure spawn gate (world-free, static): a NavMesh point ready => Spawn; otherwise Retry while
+	 *  attempts remain, else GiveUp. Makes the deferred-spawn-until-navmesh-ready decision headless-testable. */
+	static ESntVehicleSpawnGate EvaluateSpawnGate(bool bNavPointReady, int32 AttemptsSoFar, int32 MaxAttempts);
+
+	/** Pure stall accumulator (world-free, static): progress resets the timer and returns false; sustained
+	 *  no-progress that reaches StallRecoverSeconds returns true (re-issue a roam goal) and resets the timer. */
+	static bool StepStallAccumulator(bool bMadeProgress, float IntervalSeconds, float StallRecoverSeconds, float& InOutStationarySeconds);
 
 protected:
 	/** How many ambient vehicles to spawn (Phase-1 target 2-3). */

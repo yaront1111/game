@@ -38,6 +38,20 @@ public:
 	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Sentinal|Shape")
 	void RebuildVisual();
 
+	/** Saturated, visually-distinct parapet accent color per district, readable from the top-down
+	 *  play camera. C++-defined (not asset/per-instance) so it survives a build_city.py regen; static
+	 *  and pure so the 6-distinct-identity contract is unit-testable without a world. */
+	static FLinearColor DistrictAccent(ESntDistrict In);
+
+	/** Pure, deterministic massing decision: does this building get a second (tapered) setback?
+	 *  Keyed by district + height + a Hash01 gate so silhouettes vary within and across districts;
+	 *  static + pure so it is unit-testable without a world. Visual-only (never feeds a record). */
+	static bool ShouldSecondSetback(ESntDistrict In, float HeightUnits, float SetbackHash);
+
+	/** Deterministic visual-only hash in [0,1); mirrors tools/build_city.py hsh() byte-for-byte so a
+	 *  regen reproduces the same silhouettes. Public + static so the mirror is unit-testable. */
+	static float Hash01(int32 A, int32 B);
+
 protected:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
@@ -80,7 +94,6 @@ protected:
 
 private:
 	UMaterialInterface* FacadeFor(ESntDistrict In) const;
-	static float Hash01(int32 A, int32 B);
 
 	// Kit references resolved once in the constructor.
 	UPROPERTY()

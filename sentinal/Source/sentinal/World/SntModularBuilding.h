@@ -96,4 +96,8 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UMaterialInterface>> BrickMaterials;
+
+	/** Flat (M_FlatCol) base for the per-district roof-cornice accent MID; see RebuildVisual. */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> CorniceAccentBase;
 };

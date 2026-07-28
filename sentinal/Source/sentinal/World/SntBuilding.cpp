@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 #include "World/SntWorldBindingComponent.h"
 
@@ -119,6 +120,10 @@ ASntBuilding::ASntBuilding()
 void ASntBuilding::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
+	if (USntWorldBindingComponent* Binding = GetWorldBindingComponent())
+	{
+		Binding->SetBuildingDistrict(District);
+	}
 	RebuildVisual();
 }
 
@@ -142,13 +147,45 @@ float ASntBuilding::Hash01(int32 A, int32 B)
 
 UMaterialInterface* ASntBuilding::FacadeFor(ESntDistrict In) const
 {
-	// Downtown towers + tall Commercial that stay greybox read as glass curtain walls.
-	if ((In == ESntDistrict::Downtown || In == ESntDistrict::Commercial) && GlassMaterial != nullptr)
-	{
-		return GlassMaterial;
-	}
+	// H-1.4: every district uses the world-space tiled emissive window grid (M_Snt_Facade, via the
+	// per-district MI_Snt_Facade_* MIC). Because the grid is WORLD-SPACE, taller/wider Downtown &
+	// Commercial towers automatically gain more window rows/columns — closing the old flat-slab gap
+	// where those towers fell back to MI_Snt_GlassTower (flat M_FlatCol, no windows). ZERO per-window
+	// meshes — one shader on the scaled SM_Cube faces (rail). GlassMaterial stays loaded but no
+	// longer drives facades (retire candidate for a later cleanup pass).
 	const int32 Index = static_cast<int32>(In);
 	return FacadeMaterials.IsValidIndex(Index) ? ToRawPtr(FacadeMaterials[Index]) : nullptr;
+}
+
+FLinearColor ASntBuilding::DistrictAccent(ESntDistrict In)
+{
+	// Six saturated, visually-distinct parapet accents (one per ESntDistrict) so districts read apart
+	// from the top-down play camera. This C++ const table is the single source of truth, re-applied by
+	// RebuildVisual on every spawn/regen, so it survives a build_city.py regen with no asset to author.
+	static const FLinearColor Accents[] = {
+		FLinearColor(0.05f, 0.55f, 0.70f), // Downtown    - cyan/teal
+		FLinearColor(0.90f, 0.72f, 0.16f), // Civic       - gold
+		FLinearColor(0.16f, 0.38f, 0.90f), // Commercial  - blue
+		FLinearColor(0.22f, 0.66f, 0.28f), // Residential - green
+		FLinearColor(0.90f, 0.42f, 0.10f), // Industrial  - orange
+		FLinearColor(0.62f, 0.18f, 0.60f), // Slum        - magenta
+	};
+	const int32 Index = static_cast<int32>(In);
+	return (Index >= 0 && Index < static_cast<int32>(UE_ARRAY_COUNT(Accents))) ? Accents[Index] : FLinearColor::White;
+}
+
+bool ASntBuilding::ShouldSecondSetback(ESntDistrict In, float HeightUnits, float SetbackHash)
+{
+	// Pure, deterministic massing decision (visual-only; never feeds a record/authority). Downtown
+	// towers always taper; Commercial & Residential taper at height behind a Hash01 gate so the
+	// skyline varies within and across districts. Civic/Industrial/Slum stay blocky (return false).
+	switch (In)
+	{
+	case ESntDistrict::Downtown:    return HeightUnits > 16.0f;
+	case ESntDistrict::Commercial:  return HeightUnits > 14.0f && SetbackHash > 0.45f;
+	case ESntDistrict::Residential: return HeightUnits > 18.0f && SetbackHash > 0.65f;
+	default:                        return false;
+	}
 }
 
 void ASntBuilding::RebuildVisual()
@@ -175,8 +212,11 @@ void ASntBuilding::RebuildVisual()
 	float RoofZ = (PodH + TwH) * SntUnit;
 	float CapEdge = Tfp;
 
-	// Downtown towers get a second setback for a tapered skyline.
-	if (District == ESntDistrict::Downtown && H > 16.0f)
+	// Hash-gated second setback for a tapered skyline (H-1.4): Downtown always (tall), plus Commercial
+	// & Residential at height behind a deterministic Hash01 gate, so silhouettes differ within and
+	// across districts. Pure decision lives in ShouldSecondSetback (visual-only, unit-tested).
+	const float HSet = Hash01(ShapeSeed + 21, ShapeSeed * 3 + 5);
+	if (ShouldSecondSetback(District, H, HSet))
 	{
 		const float S2 = Tfp * 0.6f;
 		const float S2H = FMath::Max(2.0f, H * 0.3f);
@@ -192,6 +232,18 @@ void ASntBuilding::RebuildVisual()
 	// Parapet cap for silhouette clarity from above.
 	const float CapW = CapEdge * 1.06f;
 	ConfigureCube(CapComponent, CubeMesh, RoofMaterial, CapW, CapW, 0.4f, RoofZ, false);
+
+	// Tint the always-visible parapet with the district accent so districts read apart at the play
+	// pitch (the district ground-plane color is occluded there). A per-piece MID overrides
+	// M_FlatCol's "Base Color" (MI_Snt_Roof's master); set here from the C++ DistrictAccent table, so
+	// it is regen-safe and authors no asset. Presentation only — ESntDistrict stays metadata.
+	if (CapComponent != nullptr)
+	{
+		if (UMaterialInstanceDynamic* CapAccentMID = CapComponent->CreateDynamicMaterialInstance(0))
+		{
+			CapAccentMID->SetVectorParameterValue(TEXT("Base Color"), DistrictAccent(District));
+		}
+	}
 
 	// District roof feature (antenna / smokestack / civic dome).
 	if ((District == ESntDistrict::Downtown || District == ESntDistrict::Commercial) && H2 > 0.4f)

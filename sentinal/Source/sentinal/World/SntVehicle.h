@@ -8,6 +8,7 @@
 
 class USntWorldBindingComponent;
 class UStaticMeshComponent;
+class USntSelectionFeedbackComponent;
 struct FSntVehicleRecord;
 
 /**
@@ -34,6 +35,17 @@ public:
 	/** Read-only bound vehicle record via the registry (never local Actor state). */
 	const FSntVehicleRecord* GetBoundVehicleRecord() const;
 
+	/** Route selection/hover feedback through the SHARED USntSelectionFeedbackComponent indicator
+	 *  (the same one buildings compose, H-3.2) instead of the empty BP_UnitSelected path — giving
+	 *  building+vehicle feedback parity through one C++ path (H-3.4 DoD #1/#2). */
+	virtual void OnSntSelected() override;
+	virtual void OnSntDeselected() override;
+	virtual void OnSntHovered() override;
+	virtual void OnSntUnhovered() override;
+
+	/** Read-only accessor for the headless parity test. */
+	const USntSelectionFeedbackComponent* GetFeedbackComponent() const { return FeedbackComponent; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sentinal|Binding")
 	TObjectPtr<USntWorldBindingComponent> WorldBindingComponent;
@@ -41,4 +53,9 @@ protected:
 	/** Greybox body (a box scaled like a car) so ambient vehicles are visible in PIE. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sentinal|Visual")
 	TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+	/** Shared non-destructive selection/hover indicator — the SAME component buildings compose
+	 *  (H-3.2), giving building+vehicle feedback parity through one C++ path (no BP-only path). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sentinal|Selection")
+	TObjectPtr<USntSelectionFeedbackComponent> FeedbackComponent;
 };
